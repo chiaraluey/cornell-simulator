@@ -124,8 +124,11 @@ function syncNPCs() {
   }
 }
 syncNPCs();
+let umbOff = false;
 function tickNPCs(dt) {
+  const wet = wx.kind === 'rain' || wx.kind === 'storm';
   for (const n of npcs) {
+    n.root.userData.umbrella.visible = wet && n.root.id % 5 !== 0;
     if (!n.path) { if (Math.random() < 0.01) placeNPC(n); continue; }
     n.s += n.v * dt * n.dir;
     if (n.s < 0 || n.s > n.path.L) { n.dir *= -1; n.s = Math.max(0, Math.min(n.path.L, n.s)); }
@@ -214,7 +217,7 @@ $('dPrev').onclick = () => { if (timeS.real) { timeS.real = false; $('realTime')
 $('dNext').onclick = () => { if (timeS.real) { timeS.real = false; $('realTime').checked = false; timeS.min = ithacaParts(new Date()).min; } timeS.dayOff++; };
 const WXN = { clear: 'Clear', cloudy: 'Cloudy', rain: 'Rain', snow: 'Snow', storm: 'Thunderstorm' };
 const wxBtns = [...$('wxSeg').children];
-const setWx = k => { wx.kind = k; wx.dirty = true; wxBtns.forEach(b => b.classList.toggle('on', b.dataset.w === k)); audio.weather(k); };
+const setWx = k => { wx.kind = k; wx.dirty = true; if (k === 'snow' && !wx.snowGround) { wx.snowGround = true; $('snowGround').checked = true; } wxBtns.forEach(b => b.classList.toggle('on', b.dataset.w === k)); audio.weather(k); };
 $('wxSeg').onclick = e => { const k = e.target.dataset.w; if (!k) return; wx.real = false; $('realWx').checked = false; setWx(k); };
 $('realWx').onchange = e => { wx.real = e.target.checked; if (wx.real) applyLiveWx(); };
 $('snowGround').onchange = e => { wx.snowGround = e.target.checked; };
@@ -269,7 +272,7 @@ function setMode(m) {
   if (m === 'fly') { P.vy = 0; P.pos.y += 3; cam.dist = 16; cam.pitch = 0.35; } else { cam.dist = m === 'bike' ? 8 : 6; P.heading = P.yaw; }
   $('keys').innerHTML = m === 'fly' ? '<kbd>WASD</kbd> fly <kbd>Space</kbd> up <kbd>Q</kbd> down <kbd>Shift</kbd> fast <kbd>/</kbd> search <kbd>M</kbd> map <kbd>B</kbd> bucket list'
     : m === 'bike' ? '<kbd>W</kbd> pedal <kbd>S</kbd> brake <kbd>A D</kbd> steer <kbd>Space</kbd> hop <kbd>/</kbd> search <kbd>M</kbd> map <kbd>B</kbd> bucket list'
-      : '<kbd>WASD</kbd> move <kbd>Shift</kbd> run <kbd>Space</kbd> jump <kbd>drag</kbd> look <kbd>/</kbd> search <kbd>M</kbd> map <kbd>B</kbd> bucket list';
+      : '<kbd>WASD</kbd> move <kbd>Shift</kbd> run <kbd>Space</kbd> jump <kbd>G</kbd> snowball <kbd>U</kbd> umbrella <kbd>/</kbd> search <kbd>M</kbd> map <kbd>B</kbd> bucket list';
 }
 $('modes').onclick = e => { const m = e.target.closest('button')?.dataset.m; if (m) setMode(m); };
 
@@ -285,6 +288,8 @@ addEventListener('keydown', e => {
   if (k === 'b') toggle('bucketPanel');
   if (k === '1') setMode('walk'); if (k === '2') setMode('bike'); if (k === '3' || k === 'f') setMode(P.mode === 'fly' && k === 'f' ? 'walk' : 'fly');
   if (k === 'e') interact();
+  if (k === 'g') C.throwBall();
+  if (k === 'u') { umbOff = !umbOff; toast(umbOff ? 'Umbrella away' : 'Umbrella out when it rains'); }
   if (k === ' ') e.preventDefault();
   keys.add(k === 'arrowup' ? 'w' : k === 'arrowdown' ? 's' : k === 'arrowleft' ? 'a' : k === 'arrowright' ? 'd' : k);
 });
@@ -465,6 +470,7 @@ function stepPlayer(dt) {
   }
   const B = W.world.outer; P.pos.x = Math.max(B[0] + 50, Math.min(B[1] - 50, P.pos.x)); P.pos.z = Math.max(B[2] + 50, Math.min(B[3] - 50, P.pos.z));
   player.rotation.y = P.yaw;
+  player.userData.umbrella.visible = !umbOff && (wx.kind === 'rain' || wx.kind === 'storm') && P.mode === 'walk' && !C.sledding && !P.onTower;
   const real = P.pos.distanceTo(prev) / Math.max(dt, 1e-4);
   animatePerson(player, dt, P.mode === 'walk' ? Math.min(real, 12) : P.speed, P.mode === 'fly' ? 'fly' : P.mode === 'bike' ? 'bike' : (!P.grounded || C.sledding ? 'air' : 'walk'));
 }

@@ -1,4 +1,4 @@
-// Cornell-only things: bucket list, Ezra & A.D. White statues, Libe Slope traying, Dairy Bar, Chimes concerts.
+// Cornell-only things: bucket list, Ezra & A.D. White statues, traying, snowballs, Touchdown the bear, Dairy Bar, Chimes concerts.
 import * as THREE from 'three';
 import { makePerson, animatePerson, randomLook } from './character.js';
 
@@ -14,6 +14,10 @@ const LIST = [
   ['beebe', 'Walk by Beebe Lake'],
   ['collegetown', 'Hang out in Collegetown'],
   ['commons', 'Head downtown to the Commons'],
+  ['touchdown', 'High-five Touchdown the bear'],
+  ['snowball', 'Throw a snowball on the Arts Quad'],
+  ['umbrella', 'Walk Ho Plaza in the rain with a Cornell umbrella'],
+  ['hill', 'Sled down a hill that is not Libe Slope'],
 ];
 const CONCERTS = [465, 790, 1080]; // 7:45 am, 1:10 pm, 6:00 pm
 
@@ -101,8 +105,9 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
   let sled = null;
   const startSled = () => {
     if (!wx.snowGround) { setSnow(true); toast('Fresh snow on Libe Slope. Grab a tray!'); }
-    sled = { vx: -Math.sin(P.yaw) * 2, vz: -Math.cos(P.yaw) * 2, t: 0, run: 0 }; tray.visible = true;
+    sled = { vx: -Math.sin(P.yaw) * 2, vz: -Math.cos(P.yaw) * 2, t: 0, run: 0, libe: dist(LS) < 70 }; tray.visible = true;
   };
+  const slope = () => { const x = P.pos.x, z = P.pos.z, e = 2, T = W.terrain; return Math.hypot(T.at(x + e, z) - T.at(x - e, z), T.at(x, z + e) - T.at(x, z - e)) / (2 * e); };
   const stopSled = () => { sled = null; tray.visible = false; P.speed = 0; };
   function stepSled(dt, inF, inR) {
     const x = P.pos.x, z = P.pos.z, e = 1.5, T = W.terrain;
@@ -115,15 +120,61 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
     sp = Math.hypot(sled.vx, sled.vz); if (sp > 16) { sled.vx *= 16 / sp; sled.vz *= 16 / sp; sp = 16; }
     P.pos.x += sled.vx * dt; P.pos.z += sled.vz * dt; sled.t += dt; sled.run += sp * dt; P.speed = sp;
     if (sp > 0.4) P.yaw += ((Math.atan2(-sled.vx, -sled.vz) - P.yaw + Math.PI * 3) % (Math.PI * 2) - Math.PI) * (1 - Math.exp(-dt * 6));
-    if (sled.run > 30) check('tray');
+    if (sled.run > 30) check(sled.libe ? 'tray' : 'hill');
     if (sled.t > 3 && sp < 0.35) { stopSled(); toast('What a run. Press E on the slope to go again.'); }
   }
 
   // ---- Chimes concerts and visits
   let lastMin = -1, concertT = 0;
   const visits = [['suspension', 'Suspension Bridge', 14], ['falls', 'Ithaca Falls', 70], ['beebe', 'Beebe Lake', 130], ['collegetown', 'Collegetown', 90], ['commons', 'The Commons', 90]].map(([id, n, r]) => [id, place(n), r]);
+  // ---- Touchdown the bear, wandering Ho Plaza
+  const HP = place('Ho Plaza');
+  let TD = null;
+  if (HP) {
+    const root = makePerson({ top: '#b31b1b', bottom: '#5b3b24', skin: '#6e4a2c', hair: '#5b3b24' });
+    const fur = new THREE.MeshStandardMaterial({ color: '#5b3b24', roughness: 1 }), tan = new THREE.MeshStandardMaterial({ color: '#b48a5c', roughness: 1 });
+    const bx = (w, h, d, m, x, y, z) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z); me.castShadow = true; root.userData.body.add(me); };
+    bx(0.09, 0.09, 0.05, fur, -0.1, 1.8, 0.02); bx(0.09, 0.09, 0.05, fur, 0.1, 1.8, 0.02); bx(0.13, 0.09, 0.08, tan, 0, 1.57, -0.15); bx(0.05, 0.03, 0.02, fur, 0, 1.6, -0.195);
+    root.scale.setScalar(1.25); scene.add(root);
+    TD = { root, a: 0, wave: 0, cx: HP.x + 14, cz: HP.z + 6 };
+  }
+  function tickTD(dt) {
+    if (!TD) return;
+    const near = dist(TD.root.position) < 5;
+    if (!near) TD.a += dt * 0.12;
+    const x = TD.cx + Math.cos(TD.a) * 9, z = TD.cz + Math.sin(TD.a) * 9;
+    TD.root.position.set(x, W.groundAt(x, z), z);
+    TD.root.rotation.y = near ? Math.atan2(-(P.pos.x - x), -(P.pos.z - z)) : -TD.a;
+    animatePerson(TD.root, dt, near ? 0 : 1.1, 'walk');
+    if (TD.wave > 0) { TD.wave -= dt; TD.root.userData.arms[0].rotation.x = -2.6 + Math.sin(TD.wave * 14) * 0.25; }
+  }
+
+  // ---- snowballs
+  const AQ = place('Arts Quad');
+  const ballGeo = new THREE.SphereGeometry(0.11, 8, 6), ballMat = new THREE.MeshStandardMaterial({ color: '#f4f6fa', roughness: 0.9 });
+  const balls = [];
+  function throwBall() {
+    if (!wx.snowGround) { toast('You need snow on the ground for a snowball'); return; }
+    if (P.mode !== 'walk' || sled) return;
+    let b = balls.find(b => !b.m.visible);
+    if (!b) { if (balls.length >= 16) b = balls[0]; else { b = { m: new THREE.Mesh(ballGeo, ballMat), v: new THREE.Vector3() }; b.m.castShadow = true; scene.add(b.m); balls.push(b); } }
+    const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
+    b.m.position.set(P.pos.x + fx * 0.5, P.pos.y + 1.6, P.pos.z + fz * 0.5); b.v.set(fx * 15, 5.5, fz * 15); b.m.visible = true; b.t = 0;
+    if (dist(AQ) < 140) check('snowball');
+  }
+  function tickBalls(dt) {
+    for (const b of balls) {
+      if (!b.m.visible) continue;
+      b.v.y -= 9.8 * dt; b.m.position.addScaledVector(b.v, dt); b.t += dt;
+      const p = b.m.position;
+      if (TD && Math.hypot(p.x - TD.root.position.x, p.z - TD.root.position.z) < 0.8 && p.y - TD.root.position.y < 2.4) { b.m.visible = false; TD.wave = 1.2; toast('Direct hit on Touchdown!'); continue; }
+      if (p.y < W.groundAt(p.x, p.z, p.y + 0.5) || W.buildingAt(p.x, p.z) || b.t > 6) b.m.visible = false;
+    }
+  }
+
   function update(dt, min, started) {
-    tickStatues(dt, min);
+    tickStatues(dt, min); tickTD(dt); tickBalls(dt);
+    if (started && P.mode === 'walk' && player.userData.umbrella.visible && (wx.kind === 'rain' || wx.kind === 'storm') && dist(HP) < 60) check('umbrella');
     if (coneT > 0 && (coneT -= dt) <= 0) cone.visible = false;
     if (!started) { lastMin = min; return; }
     if (lastMin >= 0 && !tower.playing() && concertT <= 0) for (const c of CONCERTS) if (lastMin < c && min >= c && min - lastMin < 30) {
@@ -140,8 +191,10 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
     const ground = P.mode !== 'fly' && P.grounded;
     if (mid && ground && statues.some(s => dist({ x: s.home[0], z: s.home[1] }) < 7)) return ['Wait for midnight on the Arts Quad', () => { setTime(0); toast('Legend says the statues walk the painted footprints at midnight to shake hands'); }];
     if (LS && ground && P.mode === 'walk' && dist(LS) < 60) return ['Grab a dining-hall tray and sled down Libe Slope', startSled];
+    if (TD && ground && dist(TD.root.position) < 4) return ['High-five Touchdown', () => { TD.wave = 2; toast('Touchdown, the Big Red bear, gives you a high five'); check('touchdown'); }];
+    if (wx.snowGround && ground && P.mode === 'walk' && !P.onTower && slope() > 0.09) return ['Sled down this hill', startSled];
     if (S && ground && dist(S) < Math.hypot(S.b.maxx - S.b.minx, S.b.maxz - S.b.minz) / 2 + 8) return ['Get a cone of Bear Tracks at the Cornell Dairy Bar', () => { cone.visible = true; coneT = 180; toast('Bear Tracks from the Cornell Dairy Bar'); check('dairy'); }];
     return null;
   }
-  return { get concert() { return concertT > 0; }, update, prompt, check, stepSled, get sledding() { return !!sled; }, stopSled };
+  return { get concert() { return concertT > 0; }, update, prompt, check, stepSled, throwBall, get sledding() { return !!sled; }, stopSled };
 }

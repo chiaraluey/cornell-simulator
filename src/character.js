@@ -45,7 +45,22 @@ export function makePerson(look, { logo = true, bike = false } = {}) {
     bar(1.0, 0, 0.62, 0, Math.PI / 2); bar(0.6, 0, 0.6, 0.3, 0.5); bar(0.62, 0, 0.62, -0.42, -0.35); bar(0.5, 0, 1.0, -0.5, 0); bar(0.3, 0, 0.82, 0.2, 0.2);
     const hb = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.5, 5), tm); hb.rotation.z = Math.PI / 2; hb.position.set(0, 1.08, -0.5); bikeG.add(hb);
   }
-  root.userData = { body, legs, arms, mats, bike: bikeG, head, phase: Math.random() * 6 };
+  const umbrella = new THREE.Group(); umbrella.visible = false; body.add(umbrella);
+  {
+    const um = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide });
+    const pos = [], col = [], R = 0.78, red = new THREE.Color('#b31b1b').convertSRGBToLinear(), wht = new THREE.Color('#f4f1ea').convertSRGBToLinear();
+    for (let i = 0; i < 8; i++) {
+      const a0 = i / 8 * Math.PI * 2, a1 = (i + 1) / 8 * Math.PI * 2, c = i % 2 ? wht : red;
+      pos.push(0, 0.3, 0, Math.cos(a1) * R, 0, Math.sin(a1) * R, Math.cos(a0) * R, 0, Math.sin(a0) * R);
+      for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b);
+    }
+    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); cg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); cg.computeVertexNormals();
+    const canopy = new THREE.Mesh(cg, um); canopy.position.y = 2.2; canopy.castShadow = true;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.35, 5), M('#2a2a2a')); pole.position.y = 1.65;
+    const hook = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 4, 8, Math.PI), M('#2a2a2a')); hook.position.set(0.045, 0.98, 0); hook.rotation.z = Math.PI;
+    umbrella.add(canopy, pole, hook); umbrella.position.set(0.24, 0, -0.42);
+  }
+  root.userData = { body, legs, arms, mats, bike: bikeG, head, umbrella, phase: Math.random() * 6 };
   return root;
 }
 
@@ -76,4 +91,5 @@ export function animatePerson(p, dt, speed, pose) {
     u.arms[0].rotation.x = -s * amp * 0.8; u.arms[1].rotation.x = s * amp * 0.8;
     u.body.position.y = Math.abs(Math.cos(u.phase)) * amp * 0.06;
   }
+  if (u.umbrella.visible) { u.arms[1].rotation.x = 1.05; u.arms[1].rotation.z = 0.15; } else u.arms[1].rotation.z = 0;
 }
