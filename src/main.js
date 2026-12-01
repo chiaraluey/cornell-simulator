@@ -297,7 +297,7 @@ function updatePrompt() {
   let text = null; promptAct = null;
   const d = Math.hypot(P.pos.x - tower.x, P.pos.z - tower.z);
   if (P.onTower) {
-    if (!tower.playing()) { text = 'Play the chimes'; promptAct = () => { tower.play(audio, settings.sound); toast('Far Above Cayuga\u2019s Waters'); }; }
+    if (!tower.playing() && tower.atKeys(P.pos)) { text = 'Play the chimes'; promptAct = () => { tower.play(audio, settings.sound); toast('Far Above Cayuga\u2019s Waters'); }; }
     else { text = 'Take the 161 steps back down'; promptAct = () => fade(() => { tower.leave(P); P.onTower = false; }); }
   } else if (d < tower.r + 7 && P.mode !== 'fly' && Math.abs(P.pos.y - tower.baseY) < 6) {
     text = 'Climb the 161 steps of McGraw Tower'; promptAct = () => fade(() => { tower.enter(P); P.onTower = true; P.vy = 0; if (P.mode === 'bike') setMode('walk'); cam.dist = 8; cam.pitch = 0.3; const q = Math.PI / 2; cam.yaw = tower.faceYaw + Math.round((cam.yaw - tower.faceYaw) / q) * q; });
