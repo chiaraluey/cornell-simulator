@@ -329,12 +329,13 @@ function drawMini() {
 mm.onclick = () => toggleMap();
 const bm = $('bigmap'), bmc = $('bigmapC'), bctx = bmc.getContext('2d');
 let bmRect = null;
+addEventListener('resize', () => { if (!bm.hidden) drawBig(); });
 function toggleMap() { bm.hidden = !bm.hidden; if (!bm.hidden) { closePanels(); drawBig(); } }
 function drawBig() {
   const dpr = Math.min(devicePixelRatio, 2), w = innerWidth, h = innerHeight; bmc.width = w * dpr; bmc.height = h * dpr; bmc.style.width = w + 'px'; bmc.style.height = h + 'px';
   bctx.setTransform(dpr, 0, 0, dpr, 0, 0); bctx.fillStyle = '#101214'; bctx.fillRect(0, 0, w, h);
   const s = Math.min((w - 40) / (ix1 - ix0), (h - 80) / (iz1 - iz0)), mw = (ix1 - ix0) * s, mh = (iz1 - iz0) * s, ox = (w - mw) / 2, oy = (h - mh) / 2 - 10;
-  bmRect = { ox, oy, s };
+  bmRect = { ox, oy, s, w, h };
   bctx.drawImage(mapImg, ox, oy, mw, mh);
   bctx.font = '500 12px Inter, system-ui'; bctx.textAlign = 'center';
   for (const p of PLACES) if (p.area || BIG.has(p.name)) { const x = ox + (p.x - ix0) * s, y = oy + (p.z - iz0) * s; bctx.fillStyle = 'rgba(0,0,0,.55)'; const tw = bctx.measureText(p.name).width + 10; bctx.fillRect(x - tw / 2, y - 9, tw, 18); bctx.fillStyle = p.area ? '#fff' : '#ffd7d7'; bctx.fillText(p.name, x, y + 4); }
@@ -342,7 +343,7 @@ function drawBig() {
   bctx.fillStyle = '#b31b1b'; bctx.strokeStyle = '#fff'; bctx.lineWidth = 3; bctx.beginPath(); bctx.arc(px, py, 8, 0, 7); bctx.fill(); bctx.stroke();
 }
 bmc.onclick = e => {
-  const { ox, oy, s } = bmRect, r = bmc.getBoundingClientRect(), cx = (e.clientX - r.left) * innerWidth / r.width, cy = (e.clientY - r.top) * innerHeight / r.height, x = (cx - ox) / s + ix0, z = (cy - oy) / s + iz0;
+  const { ox, oy, s, w, h } = bmRect, r = bmc.getBoundingClientRect(), cx = (e.clientX - r.left) * w / r.width, cy = (e.clientY - r.top) * h / r.height, x = (cx - ox) / s + ix0, z = (cy - oy) / s + iz0;
   if (x < ix0 || x > ix1 || z < iz0 || z > iz1) { bm.hidden = true; return; }
   bm.hidden = true; let best = null, bd = 40; for (const p of PLACES) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } }
   go(best && !best.b ? best : { name: best?.name || 'Here', x, z, b: W.buildingAt(x, z) });
