@@ -22,6 +22,7 @@ Controls: `WASD` move, `Shift` run, `Space` jump, drag to look, `1/2/3` walk/bik
 ```sh
 pip install numpy scipy pillow laspy
 python3 tools/build_world.py
+python3 tools/build_ground.py   # ground.jpg and lamps.json, after build_world
 ```
 
 ## Deploy
