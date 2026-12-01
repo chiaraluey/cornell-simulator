@@ -79,7 +79,8 @@ export function addSnow(mat, flatOnly = true, detail = false) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow; uniform sampler2D uDetail; varying vec3 vWN; varying vec3 vWP;')
       .replace('#include <map_fragment>', `#include <map_fragment>
       ${detail ? `{ float dd = length(vWP - cameraPosition); float dn = texture2D(uDetail, vWP.xz * 0.8).r * 0.5 + texture2D(uDetail, vWP.xz * 0.11).r * 0.5;
-        diffuseColor.rgb *= mix(0.6 + 0.8 * dn, 1.0, smoothstep(40.0, 300.0, dd)); }` : ''}
+        diffuseColor.rgb *= mix(0.6 + 0.8 * dn, 1.0, smoothstep(40.0, 300.0, dd)); }` : ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
       { float n = fract(sin(dot(floor(vWP.xz * 1.7), vec2(12.9898, 78.233))) * 43758.5453);
         float flat_ = ${flatOnly ? 'smoothstep(0.3, 0.6, vWN.y)' : '0.55 + 0.45 * smoothstep(-0.2, 0.6, vWN.y)'};
         float s = uSnow * flat_ * (0.82 + 0.18 * n);
