@@ -6,6 +6,7 @@ import { makeTower } from './tower.js';
 import { Audio } from './audio.js';
 import { makeCornell } from './cornell.js';
 import { makeLamps } from './lamps.js';
+import { makePeople } from './people.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -122,16 +123,17 @@ function syncNPCs() {
   const want = settings.npc ? (settings.q === 'high' ? 34 : 14) : 0;
   while (npcs.length < want) { const root = makePerson(randomLook(), { logo: false }); root.traverse(o => o.castShadow = false); scene.add(root); const n = { root }; placeNPC(n); npcs.push(n); }
   while (npcs.length > want) {
-    const r = npcs.pop().root; scene.remove(r);
+    const gone = npcs.pop(); S?.release(gone); const r = gone.root; scene.remove(r);
     r.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); } });
   }
 }
 syncNPCs();
-let umbOff = false;
+let umbOff = false, S = null;
 function tickNPCs(dt) {
   const wet = wx.kind === 'rain' || wx.kind === 'storm';
   for (const n of npcs) {
-    n.root.userData.umbrella.visible = wet && n.root.id % 5 !== 0;
+    n.root.userData.umbrella.visible = wet && n.root.id % 5 !== 0 && !(n.fight > 0);
+    if (S && S.drive(n, dt, W.groundAt)) { animatePerson(n.root, dt, n.anim || 0, 'walk'); S.animate(n, dt); continue; }
     if (!n.path) { if (Math.random() < 0.01) placeNPC(n); continue; }
     n.s += n.v * dt * n.dir;
     if (n.s < 0 || n.s > n.path.L) { n.dir *= -1; n.s = Math.max(0, Math.min(n.path.L, n.s)); }
@@ -139,7 +141,7 @@ function tickNPCs(dt) {
     n.root.position.set(x + ox, 0, z + oz); n.root.position.y = W.groundAt(x + ox, z + oz, W.terrain.at(x, z) + 0.5);
     n.root.rotation.y = a + (n.dir > 0 ? Math.PI : 0);
     if (Math.hypot(x - P.pos.x, z - P.pos.z) > 260) placeNPC(n);
-    if (n.root.visible) animatePerson(n.root, dt, n.v, 'walk');
+    if (n.root.visible) { animatePerson(n.root, dt, n.v, 'walk'); S?.animate(n, dt); }
   }
 }
 
@@ -285,6 +287,8 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (!started) { if (k === 'enter' || k === ' ') start(); return; }
   if (k === '/') { e.preventDefault(); $('searchBtn').click(); return; }
+  if (S?.open && /^[1-6]$/.test(k)) { S.choose(+k - 1); return; }
+  if (k === 'escape' && S?.open) { S.close(); return; }
   if (k === 'escape') { closePanels(); $('bigmap').hidden = true; return; }
   if (k === 'm') { toggleMap(); return; }
   if (k === 't') { toggle('timePanel'); return; }
@@ -327,7 +331,9 @@ function updatePrompt() {
   let text = null; promptAct = null;
   const d = Math.hypot(P.pos.x - tower.x, P.pos.z - tower.z);
   const cp = C.sledding || !(P.onTower || d < tower.r + 7) ? C.prompt() : null;
-  if (cp) [text, promptAct] = cp;
+  const sp = !P.onTower && !C.sledding && S ? S.prompt() : null;
+  if (sp && (!cp || cp[0] === 'Sled down this hill')) [text, promptAct] = sp;
+  else if (cp) [text, promptAct] = cp;
   else if (P.onTower) {
     if (!tower.playing() && tower.atKeys(P.pos)) { text = 'Play the chimes'; promptAct = () => { tower.play(audio, settings.sound); toast('Far Above Cayuga\u2019s Waters'); C.check('chimes'); }; }
     else { text = 'Take the 161 steps back down'; promptAct = () => fade(() => { tower.leave(P); P.onTower = false; }); }
@@ -503,6 +509,8 @@ function updateCamera(dt) {
 const C = makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, store, save, settings, wx, sky,
   setTime: m => { timeS.real = false; $('realTime').checked = false; timeS.min = m; },
   setSnow: v => { wx.snowGround = v; $('snowGround').checked = v; } });
+S = makePeople({ scene, camera, P, npcs, PLACES, toast, wx, C, player, timeMin: () => ithacaParts(simDate()).min, placeName: () => $('placeName').textContent });
+C.setHooks({ targets: () => npcs, onNpcHit: n => S.hit(n) });
 sky.onFlash(() => audio.thunder());
 let last = performance.now(), acc = 0, frame = 0, lastHour = -1, treeT = 0;
 function loop(now) {
@@ -517,7 +525,8 @@ function loop(now) {
   } else { stepPlayer(dt); updateCamera(dt); }
   if (settings.npc) tickNPCs(dt);
   tower.update(date, dt);
-  C.update(dt, parts.min, started);
+  C.update(dt, parts.min, started); if (started) S.update(dt);
+  document.body.classList.toggle('talking', S.open);
   const focus = started ? P.pos : tmp.set(tower.x, tower.baseY, tower.z);
   const hi = settings.q === 'high', ext = P.mode === 'fly' ? 420 : 110;
   const sc = sky.sun.shadow.camera; if (sc.right !== ext) { sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix(); }
@@ -549,4 +558,4 @@ requestAnimationFrame(loop);
 if (new URLSearchParams(location.search).has('play')) start();
 const panelBtn = { searchBtn: 'searchPanel', timeBtn: 'timePanel', lookBtn: 'lookPanel', bucketBtn: 'bucketPanel', setBtn: 'setPanel' };
 new MutationObserver(() => { for (const [b, p] of Object.entries(panelBtn)) $(b).classList.toggle('on', !$(p).hidden); }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
-window.__sim = { C, wx, sky, camera, lamps, get frame() { return frame; }, P, cam, W, tower, setMode, go, PLACES, renderer, start, timeS, setWx };
+window.__sim = { get S() { return S; }, npcs, C, wx, sky, camera, lamps, get frame() { return frame; }, P, cam, W, tower, setMode, go, PLACES, renderer, start, timeS, setWx };

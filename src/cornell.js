@@ -18,6 +18,8 @@ const LIST = [
   ['snowball', 'Throw a snowball on the Arts Quad'],
   ['umbrella', 'Walk Ho Plaza in the rain with a Cornell umbrella'],
   ['hill', 'Sled down a hill that is not Libe Slope'],
+  ['friend', 'Make a friend and walk across campus together'],
+  ['fight', 'Start a snowball fight with another student'],
 ];
 const CONCERTS = [465, 790, 1080]; // 7:45 am, 1:10 pm, 6:00 pm
 
@@ -159,13 +161,18 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
   const AQ = place('Arts Quad');
   const ballGeo = new THREE.SphereGeometry(0.11, 8, 6), ballMat = new THREE.MeshStandardMaterial({ color: '#f4f6fa', roughness: 0.9 });
   const balls = [];
+  let hooks = { targets: () => [], onNpcHit() {} };
+  function launch(from, vel, owner) {
+    let b = balls.find(b => !b.m.visible);
+    if (!b) { if (balls.length >= 24) b = balls[0]; else { b = { m: new THREE.Mesh(ballGeo, ballMat), v: new THREE.Vector3() }; b.m.castShadow = true; scene.add(b.m); balls.push(b); } }
+    b.m.position.copy(from); b.v.copy(vel); b.m.visible = true; b.t = 0; b.owner = owner;
+  }
   function throwBall() {
     if (!wx.snowGround) { toast('You need snow on the ground for a snowball'); return; }
     if (P.mode !== 'walk' || sled) return;
-    let b = balls.find(b => !b.m.visible);
-    if (!b) { if (balls.length >= 16) b = balls[0]; else { b = { m: new THREE.Mesh(ballGeo, ballMat), v: new THREE.Vector3() }; b.m.castShadow = true; scene.add(b.m); balls.push(b); } }
     const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
-    b.m.position.set(P.pos.x + fx * 0.5, P.pos.y + 1.6, P.pos.z + fz * 0.5); b.v.set(fx * 15, 5.5, fz * 15); b.m.visible = true; b.t = 0;
+    launch(new THREE.Vector3(P.pos.x + fx * 0.5, P.pos.y + 1.6, P.pos.z + fz * 0.5), new THREE.Vector3(fx * 15, 5.5, fz * 15), 'p');
+    player.userData.waveT = 0.25;
     if (dist(AQ) < 140) check('snowball');
   }
   function tickBalls(dt) {
@@ -173,6 +180,10 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
       if (!b.m.visible) continue;
       b.v.y -= 9.8 * dt; b.m.position.addScaledVector(b.v, dt); b.t += dt;
       const p = b.m.position;
+      if (b.owner === 'p') {
+        const n = hooks.targets().find(n => n.root.visible && Math.hypot(p.x - n.root.position.x, p.z - n.root.position.z) < 0.6 && p.y > n.root.position.y && p.y < n.root.position.y + 1.95);
+        if (n) { b.m.visible = false; hooks.onNpcHit(n); continue; }
+      } else if (Math.hypot(p.x - P.pos.x, p.z - P.pos.z) < 0.6 && p.y > P.pos.y && p.y < P.pos.y + 2) { b.m.visible = false; toast('Splat! You got hit'); continue; }
       if (TD && Math.hypot(p.x - TD.root.position.x, p.z - TD.root.position.z) < 0.8 && p.y - TD.root.position.y < 2.4) { b.m.visible = false; TD.wave = 1.2; toast('Direct hit on Touchdown!'); continue; }
       if (p.y < W.groundAt(p.x, p.z, p.y + 0.5) || p.y < (W.buildingAt(p.x, p.z)?.top ?? -1e9) || b.t > 6) b.m.visible = false;
     }
@@ -202,5 +213,5 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
     if (wx.snowGround && ground && P.mode === 'walk' && !P.onTower && slope() > 0.09) return ['Sled down this hill', () => startSled(false)];
     return null;
   }
-  return { get concert() { return concertT > 0; }, update, prompt, check, stepSled, throwBall, get sledding() { return !!sled; }, stopSled };
+  return { get concert() { return concertT > 0; }, update, prompt, check, stepSled, throwBall, launch, setHooks: h => { hooks = h; }, get sledding() { return !!sled; }, stopSled };
 }

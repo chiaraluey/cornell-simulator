@@ -92,4 +92,5 @@ export function animatePerson(p, dt, speed, pose) {
     u.body.position.y = Math.abs(Math.cos(u.phase)) * amp * 0.06;
   }
   if (u.umbrella.visible) { u.arms[1].rotation.x = 1.05; u.arms[1].rotation.z = 0.15; } else u.arms[1].rotation.z = 0;
+  if (u.waveT > 0) { u.waveT -= dt; u.arms[0].rotation.x = -2.75; u.arms[0].rotation.z = -0.25 + Math.sin(u.waveT * 16) * 0.3; } else u.arms[0].rotation.z = 0;
 }
