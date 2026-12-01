@@ -354,7 +354,7 @@ export function buildWorld(scene, data, opts) {
 function crownGeometry() {
   const puffs = [[0, 0, 0, .78], [.48, .12, .22, .55], [-.44, .08, -.26, .56], [.06, .46, -.08, .52], [-.12, -.3, .38, .46], [.22, -.22, -.42, .44], [-.38, .34, .3, .4]];
   const parts = puffs.map(([x, y, z, r], k) => {
-    const g = new THREE.IcosahedronGeometry(r, 1), p = g.attributes.position, nrm = g.attributes.normal, col = new Float32Array(p.count * 3), v = new THREE.Vector3(), n = new THREE.Vector3();
+    const g = new THREE.IcosahedronGeometry(r, 0), p = g.attributes.position, nrm = g.attributes.normal, col = new Float32Array(p.count * 3), v = new THREE.Vector3(), n = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i); const d = 1 + 0.16 * Math.sin(v.x * 9 + k) * Math.sin(v.y * 7 + 2 * k) * Math.sin(v.z * 8 - k);
       v.multiplyScalar(d).add(n.set(x, y, z)); p.setXYZ(i, v.x, v.y, v.z);
