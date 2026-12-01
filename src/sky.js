@@ -77,7 +77,7 @@ export function makeSky(scene, renderer) {
   gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); fx.fillStyle = gr; fx.fillRect(0, 0, 32, 32);
   const snow = new THREE.Points(sg2, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(fc2), size: 0.2, transparent: true, opacity: 0.9, depthWrite: false }));
   const precip = new THREE.Group(); precip.add(rain, snow); precip.frustumCulled = false; rain.frustumCulled = snow.frustumCulled = false; precip.visible = false; scene.add(precip);
-  let flashT = 0, nextFlash = 6; const flashCbs = [];
+  let flashT = 0, nextFlash = 6, lastT = performance.now(); const flashCbs = [];
 
   const state = { night: 0, alt: 0 };
   const sunDir = new THREE.Vector3();
@@ -105,8 +105,9 @@ export function makeSky(scene, renderer) {
     const nightC = new THREE.Color('#1a2130'), duskC = new THREE.Color('#ffc59a');
     cu.lit.value.set('#ffffff').lerp(duskC, golden * day * 0.8).lerp(nightC, state.night);
     cu.shade.value.set('#8f99a6').lerp(new THREE.Color('#b08a7c'), golden * day * 0.5).lerp(new THREE.Color('#0b0f17'), state.night);
-    if (storm && (nextFlash -= 1 / 60) < 0) { nextFlash = 4 + Math.random() * 9; flashT = 0.35; flashCbs.forEach(f => f()); }
-    const fl = flashT > 0 ? (Math.sin(flashT * 60) > 0 ? 1 : 0.3) * flashT / 0.35 : 0; flashT = Math.max(0, flashT - 1 / 60);
+    const now = performance.now(), fdt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+    if (storm && (nextFlash -= fdt) < 0) { nextFlash = 4 + Math.random() * 9; flashT = 0.35; flashCbs.forEach(f => f()); }
+    const fl = flashT > 0 ? (Math.sin(flashT * 60) > 0 ? 1 : 0.3) * flashT / 0.35 : 0; flashT = Math.max(0, flashT - fdt);
     hemi.intensity += fl * 3; cu.lit.value.lerp(new THREE.Color('#e8eeff'), fl);
     stars.material.opacity = state.night * (cloudy ? 0.1 : 0.9);
     const fc = fogDay.clone().lerp(fogDusk, golden * day * 0.7).lerp(fogNight, state.night);
