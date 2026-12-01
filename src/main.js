@@ -241,8 +241,8 @@ $('lookDone').onclick = () => { $('lookPanel').hidden = true; };
 // modes
 const modeBtns = [...$('modes').children];
 function setMode(m) {
-  if (m === P.mode) return;
   if (P.onTower && m !== 'fly') { toast('Take the stairs down first'); return; }
+  if (m === P.mode) return;
   if (P.onTower) { tower.leave(P, true); P.onTower = false; }
   P.mode = m; modeBtns.forEach(b => b.classList.toggle('on', b.dataset.m === m));
   if (m === 'fly') { P.vy = 0; P.pos.y += 3; cam.dist = 16; cam.pitch = 0.35; } else { cam.dist = m === 'bike' ? 8 : 6; P.heading = P.yaw; }

@@ -274,7 +274,9 @@ export function buildWorld(scene, data, opts) {
     let total = 0; const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(total += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
     for (let i = 0; i < P.length - 1; i++) {
       const a = P[i], c = P[i + 1], L = cum[i + 1] - cum[i]; if (L < 0.1) continue;
-      const ya = b.y0 + (b.y1 - b.y0) * cum[i] / total, yc = b.y0 + (b.y1 - b.y0) * cum[i + 1] / total;
+      let ya = b.y0 + (b.y1 - b.y0) * cum[i] / total, yc = b.y0 + (b.y1 - b.y0) * cum[i + 1] / total;
+      ya = Math.max(ya, terrain.at(a[0], a[1]) + 0.15); yc = Math.max(yc, terrain.at(c[0], c[1]) + 0.15);
+      const lift = Math.max(0, terrain.at((a[0] + c[0]) / 2, (a[1] + c[1]) / 2) + 0.15 - (ya + yc) / 2); ya += lift; yc += lift;
       bsegs.push({ ax: a[0], az: a[1], bx: c[0], bz: c[1], ya, yc, w: b.w, L });
       const ang = Math.atan2(c[1] - a[1], c[0] - a[0]), pitch = Math.atan2(yc - ya, L);
       const g = new THREE.BoxGeometry(L + 0.4, 0.7, b.w);
