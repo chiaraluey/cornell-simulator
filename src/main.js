@@ -497,7 +497,7 @@ function updateCamera(dt) {
   for (let t = 0.8; t < d; t += Math.max(0.6, d / 14)) {
     tmp.copy(cam.target).addScaledVector(camDir, t);
     const b = W.buildingAt(tmp.x, tmp.z);
-    if (b && !b.custom && tmp.y < b.top && tmp.y > b.base - 2) { d = Math.max(0.8, t - 0.5); break; }
+    if (b && !b.custom && tmp.y < b.hAt([tmp.x, tmp.z]) && tmp.y > b.base - 2) { d = Math.max(0.8, t - 0.5); break; }
   }
   cam.cur = cam.cur === undefined ? d : (d < cam.cur ? d : cam.cur + (d - cam.cur) * (1 - Math.exp(-dt * 3)));
   camera.position.copy(cam.target).addScaledVector(camDir, cam.cur);
