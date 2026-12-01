@@ -1,0 +1,501 @@
+import * as THREE from 'three';
+import { loadWorld, buildWorld, snowUniform } from './world.js';
+import { makeSky, ithacaParts, ithacaDate } from './sky.js';
+import { makePerson, setLook, animatePerson, LOOK_OPTS, randomLook } from './character.js';
+import { makeTower } from './tower.js';
+import { Audio } from './audio.js';
+
+const $ = id => document.getElementById(id);
+const touch = matchMedia('(pointer: coarse)').matches;
+if (touch) document.body.classList.add('touch');
+
+// ---------- renderer ----------
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !touch, powerPreference: 'high-performance', logarithmicDepthBuffer: false });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const gl = renderer.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info');
+const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '';
+const softGPU = /swiftshader|llvmpipe|software/i.test(gpu);
+const store = JSON.parse(localStorage.getItem('cornellsim') || '{}');
+const save = () => localStorage.setItem('cornellsim', JSON.stringify(store));
+const settings = Object.assign({ q: softGPU || touch ? 'low' : 'high', labels: true, npc: true, sound: true }, store.settings || {});
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 60000);
+function applyQuality() {
+  const hi = settings.q === 'high';
+  renderer.setPixelRatio(Math.min(devicePixelRatio, hi ? 1.75 : 1) * (softGPU ? 0.6 : 1));
+  renderer.shadowMap.enabled = hi; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
+}
+function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize);
+applyQuality(); resize();
+const sky = makeSky(scene, renderer);
+const audio = new Audio();
+
+// ---------- state ----------
+const look = Object.assign(randomLook(), store.look || {});
+const player = makePerson(look); scene.add(player);
+const P = { pos: player.position, vy: 0, yaw: 0, heading: 0, speed: 0, mode: 'walk', grounded: true, onTower: false, flyV: new THREE.Vector3() };
+const cam = { yaw: 0, pitch: 0.28, dist: 6, target: new THREE.Vector3(), dragging: false, lastDrag: -10 };
+const keys = new Set();
+let W = null, tower = null, started = false, titleT = 0;
+const timeS = { real: true, min: 720, dayOff: 0 };
+const wx = { real: true, kind: 'clear', live: null, snowGround: false };
+
+// ---------- loading ----------
+const bar = $('bar').firstElementChild;
+const data = await loadWorld(f => { bar.style.width = (f * 92).toFixed(0) + '%'; });
+$('note').textContent = 'Building Ithaca';
+await new Promise(r => setTimeout(r, 30));
+W = buildWorld(scene, data, settings);
+const tRec = W.blds.find(b => b.name === 'McGraw Tower');
+tower = makeTower(scene, tRec, W);
+const KX = W.world.k[0], KZ = W.world.k[1], [OLAT, OLON] = W.world.origin;
+const ll = (lat, lon) => [(lon - OLON) * KX, -(lat - OLAT) * KZ];
+
+// places
+const AREAS = [
+  ['Ho Plaza', 42.44700, -76.48485, 'Central Campus'], ['Arts Quad', 42.44890, -76.48385, 'Central Campus'],
+  ['Libe Slope', 42.44790, -76.48710, 'West of Central Campus'], ['Beebe Lake', 42.45130, -76.47760, 'Fall Creek'],
+  ['Ithaca Falls', 42.45290, -76.49200, 'Fall Creek Gorge'], ['Triphammer Falls', 42.45095, -76.48035, 'Beebe Lake dam'],
+  ['Suspension Bridge', 42.45200, -76.48380, 'Fall Creek Gorge'], ['Cascadilla Gorge', 42.44330, -76.49050, 'Collegetown'],
+  ['Collegetown', 42.44200, -76.48550, 'College Ave'], ['The Commons', 42.43935, -76.49800, 'Downtown Ithaca'],
+  ['Engineering Quad', 42.44470, -76.48250, 'South Campus'], ['Ag Quad', 42.44870, -76.47800, 'East Campus'],
+  ['Schoellkopf Field', 42.44450, -76.47760, 'Athletics'], ['North Campus', 42.45550, -76.47860, 'First-year housing'],
+  ['West Campus', 42.44720, -76.49010, 'Residential houses'], ['Fall Creek Gorge', 42.45230, -76.48900, 'Gorge'],
+  ['Thurston Avenue Bridge', 42.45170, -76.48230, 'Fall Creek Gorge'], ['Fall Creek', 42.45550, -76.49200, 'Neighborhood'],
+].map(([n, la, lo, s]) => { const [x, z] = ll(la, lo); return { name: n, x, z, sub: s, area: true }; });
+const byName = new Map();
+for (const b of W.blds) if (b.name && !/^\d/.test(b.name)) {
+  const a = (b.maxx - b.minx) * (b.maxz - b.minz), o = byName.get(b.name);
+  if (!o || a > o.a) byName.set(b.name, { name: b.name, x: b.cx, z: b.cz, b, a, sub: 'Building' });
+}
+const PLACES = [...AREAS, ...byName.values()];
+const BIG = new Set(['McGraw Tower', 'Uris Library', 'Olin Library', 'Sage Chapel', 'Willard Straight Hall', 'Bailey Hall', 'Barton Hall', 'Goldwin Smith Hall', 'Statler Hall', 'Sibley Hall', 'Lincoln Hall', 'Morrill Hall', 'McGraw Hall', 'White Hall', 'Rockefeller Hall', 'Baker Laboratory', 'Duffield Hall', 'Mann Library', 'Anabel Taylor Hall', 'Klarman Hall', 'Day Hall', 'Schoellkopf Memorial Hall']);
+const LBL = PLACES.filter(p => !p.area).map(p => ({ ...p, big: BIG.has(p.name), y: p.b.top + 4 }));
+for (const a of AREAS) LBL.push({ ...a, big: false, y: W.groundAt(a.x, a.z) + 12, area: true });
+const towerTopLbl = LBL.find(l => l.name === 'McGraw Tower'); if (towerTopLbl) towerTopLbl.y = tower.topY + 4;
+
+// spawn on Ho Plaza, facing the tower
+const spawn = () => {
+  const tx = tower.x, tz = tower.z, hp = AREAS[0];
+  P.pos.set(hp.x, 0, hp.z + 6); P.pos.y = W.groundAt(P.pos.x, P.pos.z);
+  P.yaw = Math.atan2(-(tx - P.pos.x), -(tz - P.pos.z)); cam.yaw = P.yaw; cam.pitch = 0.22;
+  if (store.pos && store.pos.length === 3) { P.pos.set(...store.pos); P.pos.y = W.groundAt(P.pos.x, P.pos.z) ; }
+};
+spawn();
+
+// ---------- NPCs ----------
+const npcs = [];
+const PATHS = W.world.paths.filter(p => p.length >= 4).map(p => { const pts = []; for (let i = 0; i < p.length; i += 2) pts.push([p[i], p[i + 1]]); let L = 0; const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, cum, L }; }).filter(p => p.L > 25);
+const pathAt = (p, s) => { let i = 1; while (i < p.cum.length - 1 && p.cum[i] < s) i++; const t = (s - p.cum[i - 1]) / ((p.cum[i] - p.cum[i - 1]) || 1), a = p.pts[i - 1], b = p.pts[i]; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, Math.atan2(b[0] - a[0], b[1] - a[1])]; };
+function placeNPC(n) {
+  const near = PATHS.filter(p => { const m = p.pts[p.pts.length >> 1]; return Math.hypot(m[0] - P.pos.x, m[1] - P.pos.z) < 220; });
+  if (!near.length) { n.root.visible = false; n.path = null; return; }
+  n.path = near[Math.floor(Math.random() * near.length)]; n.s = Math.random() * n.path.L; n.dir = Math.random() < 0.5 ? 1 : -1;
+  n.v = 1.1 + Math.random() * 0.5; n.root.visible = true; n.side = (Math.random() - 0.5) * 1.6;
+}
+function syncNPCs() {
+  const want = settings.npc ? (settings.q === 'high' ? 34 : 14) : 0;
+  while (npcs.length < want) { const root = makePerson(randomLook(), { logo: false }); root.traverse(o => o.castShadow = false); scene.add(root); const n = { root }; placeNPC(n); npcs.push(n); }
+  while (npcs.length > want) scene.remove(npcs.pop().root);
+}
+syncNPCs();
+function tickNPCs(dt) {
+  for (const n of npcs) {
+    if (!n.path) { if (Math.random() < 0.01) placeNPC(n); continue; }
+    n.s += n.v * dt * n.dir;
+    if (n.s < 0 || n.s > n.path.L) { n.dir *= -1; n.s = Math.max(0, Math.min(n.path.L, n.s)); }
+    const [x, z, a] = pathAt(n.path, n.s), ox = Math.cos(a) * n.side, oz = -Math.sin(a) * n.side;
+    n.root.position.set(x + ox, 0, z + oz); n.root.position.y = W.groundAt(x + ox, z + oz, W.terrain.at(x, z) + 0.5);
+    n.root.rotation.y = a + (n.dir > 0 ? Math.PI : 0);
+    if (Math.hypot(x - P.pos.x, z - P.pos.z) > 260) placeNPC(n);
+    if (n.root.visible) animatePerson(n.root, dt, n.v, 'walk');
+  }
+}
+
+// ---------- title ----------
+const title = $('title');
+title.classList.add('live'); $('note').textContent = softGPU ? 'Graphics acceleration is off, so this will be slow. Enable it in your browser for the full experience.' : 'Ready';
+bar.style.width = '100%';
+const fade = (fn) => { $('fade').classList.add('on'); setTimeout(() => { fn(); $('fade').classList.remove('on'); }, 380); };
+function start() {
+  if (started) return; started = true; audio.unlock(settings.sound);
+  fade(() => { title.classList.add('off'); $('hud').hidden = false; $('lookPanel').hidden = true; });
+  toast(touch ? 'Drag to look, stick to move' : 'WASD to move, drag to look. Climb McGraw Tower to play the chimes.');
+}
+$('menu').addEventListener('click', e => { const a = e.target.closest('button')?.dataset.act; if (a === 'play') start(); if (a === 'look') openLook(); });
+
+// ---------- panels ----------
+const panels = ['searchPanel', 'timePanel', 'setPanel', 'lookPanel'];
+const closePanels = except => panels.forEach(p => { if (p !== except) $(p).hidden = true; });
+const toggle = id => { const h = !$(id).hidden; closePanels(); $(id).hidden = h; return !h; };
+$('searchBtn').onclick = () => { if (toggle('searchPanel')) { $('q').value = ''; doSearch(); $('q').focus(); } };
+$('timeBtn').onclick = () => toggle('timePanel');
+$('setBtn').onclick = () => toggle('setPanel');
+$('lookBtn').onclick = () => openLook();
+$('locBtn').onclick = () => { cam.yaw = P.yaw; cam.pitch = 0.28; toast('You are near ' + $('placeName').textContent); };
+let toastT;
+function toast(s) { const t = $('toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3200); }
+
+// search
+function doSearch() {
+  const q = $('q').value.trim().toLowerCase();
+  let list = PLACES.map(p => ({ p, d: Math.hypot(p.x - P.pos.x, p.z - P.pos.z) }));
+  if (q) list = list.filter(({ p }) => p.name.toLowerCase().includes(q)).sort((a, b) => (a.p.name.toLowerCase().startsWith(q) ? 0 : 1) - (b.p.name.toLowerCase().startsWith(q) ? 0 : 1) || a.d - b.d);
+  else list = list.filter(({ p }) => p.area || BIG.has(p.name)).sort((a, b) => a.d - b.d);
+  const ul = $('results'); ul.innerHTML = '';
+  list.slice(0, 40).forEach(({ p, d }, i) => {
+    const li = document.createElement('li'); li.tabIndex = 0; if (i === 0) li.className = 'sel';
+    li.innerHTML = `<b></b><span>${p.sub} · ${d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'}</span>`;
+    li.firstChild.textContent = p.name; li.onclick = () => go(p); ul.appendChild(li);
+  });
+}
+$('q').addEventListener('input', doSearch);
+$('q').addEventListener('keydown', e => {
+  const items = [...$('results').children], i = items.findIndex(x => x.classList.contains('sel'));
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[i]?.classList.remove('sel'); const j = Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))); items[j]?.classList.add('sel'); items[j]?.scrollIntoView({ block: 'nearest' }); }
+  if (e.key === 'Enter') items[Math.max(0, i)]?.click();
+  if (e.key === 'Escape') closePanels();
+  e.stopPropagation();
+});
+function go(p) {
+  closePanels();
+  fade(() => {
+    let x = p.x, z = p.z;
+    if (p.b) { // stand just outside the building, on the side facing the camera's current yaw
+      const r = Math.max(p.b.maxx - p.b.minx, p.b.maxz - p.b.minz) / 2 + 10;
+      for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; const tx = p.x + Math.sin(a) * r, tz = p.z + Math.cos(a) * r; if (!W.buildingAt(tx, tz)) { x = tx; z = tz; break; } }
+    }
+    tower.leave(P); P.onTower = false;
+    if (P.mode === 'fly') P.pos.set(x, W.groundAt(x, z) + 60, z); else P.pos.set(x, W.groundAt(x, z), z);
+    P.vy = 0; P.yaw = Math.atan2(-(p.x - x), -(p.z - z)) || P.yaw; cam.yaw = P.yaw; cam.pitch = P.mode === 'fly' ? 0.45 : 0.24;
+    if (!started) start();
+  });
+  toast(p.name);
+}
+
+// time + weather
+const tod = $('tod');
+function simDate() {
+  if (timeS.real) return new Date();
+  const now = ithacaParts(new Date()), base = new Date(Date.UTC(now.y, now.mo - 1, now.d + timeS.dayOff));
+  return ithacaDate(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), timeS.min);
+}
+const fmtT = m => { const h = Math.floor(m / 60) % 24, mm = String(Math.floor(m % 60)).padStart(2, '0'); return `${(h + 11) % 12 + 1}:${mm} ${h < 12 ? 'AM' : 'PM'}`; };
+$('realTime').onchange = e => { timeS.real = e.target.checked; if (!timeS.real) { timeS.min = ithacaParts(new Date()).min; timeS.dayOff = 0; } };
+tod.oninput = () => { timeS.real = false; $('realTime').checked = false; timeS.min = +tod.value; };
+$('dPrev').onclick = () => { if (timeS.real) { timeS.real = false; $('realTime').checked = false; timeS.min = ithacaParts(new Date()).min; } timeS.dayOff--; };
+$('dNext').onclick = () => { if (timeS.real) { timeS.real = false; $('realTime').checked = false; timeS.min = ithacaParts(new Date()).min; } timeS.dayOff++; };
+const wxBtns = [...$('wxSeg').children];
+const setWx = k => { wx.kind = k; wxBtns.forEach(b => b.classList.toggle('on', b.dataset.w === k)); audio.weather(k); };
+$('wxSeg').onclick = e => { const k = e.target.dataset.w; if (!k) return; wx.real = false; $('realWx').checked = false; setWx(k); };
+$('realWx').onchange = e => { wx.real = e.target.checked; if (wx.real) applyLiveWx(); };
+$('snowGround').onchange = e => { wx.snowGround = e.target.checked; };
+setWx('clear');
+function applyLiveWx() {
+  const l = wx.live; if (!l) { $('wxLabel').textContent = ''; return; }
+  $('wxLabel').textContent = `${Math.round(l.t)}°F ${l.label}`;
+  if (wx.real) { setWx(l.kind); wx.snowGround = l.snow > 0.01; $('snowGround').checked = wx.snowGround; }
+}
+async function fetchWx() {
+  try {
+    const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=42.4475&longitude=-76.4851&current=weather_code,temperature_2m,snow_depth&temperature_unit=fahrenheit&timezone=America%2FNew_York');
+    const c = (await r.json()).current, code = c.weather_code;
+    const kind = code >= 71 && code <= 77 || code === 85 || code === 86 ? 'snow' : code >= 51 && code <= 67 || code >= 80 && code <= 82 || code >= 95 ? 'rain' : code >= 2 ? 'cloudy' : 'clear';
+    const label = { clear: code === 0 ? 'Clear' : 'Mostly clear', cloudy: code >= 45 && code <= 48 ? 'Fog' : code === 2 ? 'Partly cloudy' : 'Cloudy', rain: 'Rain', snow: 'Snow' }[kind];
+    wx.live = { kind, label, t: c.temperature_2m, snow: c.snow_depth || 0 }; applyLiveWx();
+  } catch { $('wxLabel').textContent = '(unavailable)'; }
+}
+fetchWx(); setInterval(fetchWx, 15 * 60000);
+
+// settings
+const qBtns = [...$('qSeg').children];
+const syncSet = () => { qBtns.forEach(b => b.classList.toggle('on', b.dataset.q === settings.q)); $('labelsOn').checked = settings.labels; $('npcOn').checked = settings.npc; $('soundOn').checked = settings.sound; store.settings = settings; save(); };
+$('qSeg').onclick = e => { if (!e.target.dataset.q) return; settings.q = e.target.dataset.q; applyQuality(); syncNPCs(); syncSet(); };
+$('labelsOn').onchange = e => { settings.labels = e.target.checked; syncSet(); };
+$('npcOn').onchange = e => { settings.npc = e.target.checked; syncNPCs(); syncSet(); };
+$('soundOn').onchange = e => { settings.sound = e.target.checked; audio.enable(settings.sound); syncSet(); };
+syncSet();
+
+// character
+function openLook() {
+  closePanels(); $('lookPanel').hidden = false;
+  const sw = $('swatches'); sw.innerHTML = '';
+  for (const [k, cols] of Object.entries(LOOK_OPTS)) {
+    const row = document.createElement('div'); row.className = 'sw-row';
+    row.innerHTML = `<span>${{ top: 'Top', bottom: 'Pants', skin: 'Skin', hair: 'Hair' }[k]}</span><div class="sw"></div>`;
+    for (const c of cols) { const b = document.createElement('button'); b.style.background = c; b.title = c; b.classList.toggle('on', look[k] === c); b.onclick = () => { look[k] = c; setLook(player, look); store.look = look; save(); openLook(); }; row.lastChild.appendChild(b); }
+    sw.appendChild(row);
+  }
+}
+$('lookRandom').onclick = () => { Object.assign(look, randomLook()); setLook(player, look); store.look = look; save(); openLook(); };
+$('lookDone').onclick = () => { $('lookPanel').hidden = true; };
+
+// modes
+const modeBtns = [...$('modes').children];
+function setMode(m) {
+  if (m === P.mode) return;
+  if (P.onTower && m !== 'fly') { toast('Take the stairs down first'); return; }
+  if (P.onTower) { tower.leave(P); P.onTower = false; }
+  P.mode = m; modeBtns.forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  if (m === 'fly') { P.vy = 0; P.pos.y += 3; cam.dist = 16; cam.pitch = 0.35; } else { cam.dist = m === 'bike' ? 8 : 6; P.heading = P.yaw; }
+  $('keys').innerHTML = m === 'fly' ? '<kbd>WASD</kbd> fly <kbd>Space</kbd> up <kbd>Q</kbd> down <kbd>Shift</kbd> fast <kbd>/</kbd> search <kbd>M</kbd> map'
+    : m === 'bike' ? '<kbd>W</kbd> pedal <kbd>S</kbd> brake <kbd>A D</kbd> steer <kbd>Space</kbd> hop <kbd>/</kbd> search <kbd>M</kbd> map'
+      : '<kbd>WASD</kbd> move <kbd>Shift</kbd> run <kbd>Space</kbd> jump <kbd>drag</kbd> look <kbd>/</kbd> search <kbd>M</kbd> map';
+}
+$('modes').onclick = e => { const m = e.target.closest('button')?.dataset.m; if (m) setMode(m); };
+
+// ---------- input ----------
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'range') return;
+  const k = e.key.toLowerCase();
+  if (!started) { if (k === 'enter' || k === ' ') start(); return; }
+  if (k === '/') { e.preventDefault(); $('searchBtn').click(); return; }
+  if (k === 'escape') { closePanels(); $('bigmap').hidden = true; return; }
+  if (k === 'm') { toggleMap(); return; }
+  if (k === 't') { toggle('timePanel'); return; }
+  if (k === '1') setMode('walk'); if (k === '2') setMode('bike'); if (k === '3' || k === 'f') setMode(P.mode === 'fly' && k === 'f' ? 'walk' : 'fly');
+  if (k === 'e') interact();
+  if (k === ' ') e.preventDefault();
+  keys.add(k === 'arrowup' ? 'w' : k === 'arrowdown' ? 's' : k === 'arrowleft' ? 'a' : k === 'arrowright' ? 'd' : k);
+});
+addEventListener('keyup', e => { const k = e.key.toLowerCase(); keys.delete(k === 'arrowup' ? 'w' : k === 'arrowdown' ? 's' : k === 'arrowleft' ? 'a' : k === 'arrowright' ? 'd' : k); });
+addEventListener('blur', () => keys.clear());
+const stick = { id: null, x: 0, y: 0 };
+const looks = new Map();
+canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); looks.set(e.pointerId, { x: e.clientX, y: e.clientY }); closePanels(); });
+canvas.addEventListener('pointermove', e => {
+  const l = looks.get(e.pointerId); if (!l) return;
+  const s = e.pointerType === 'touch' ? 0.008 : 0.005;
+  cam.yaw -= (e.clientX - l.x) * s; cam.pitch = Math.max(-0.35, Math.min(1.45, cam.pitch + (e.clientY - l.y) * s * 0.8));
+  l.x = e.clientX; l.y = e.clientY; cam.lastDrag = performance.now();
+});
+const endLook = e => looks.delete(e.pointerId);
+canvas.addEventListener('pointerup', endLook); canvas.addEventListener('pointercancel', endLook);
+canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.max(2.5, Math.min(P.mode === 'fly' ? 120 : 40, cam.dist * (1 + Math.sign(e.deltaY) * 0.12))); }, { passive: false });
+const st = $('stick'), knob = st.firstElementChild;
+st.addEventListener('pointerdown', e => { st.setPointerCapture(e.pointerId); stick.id = e.pointerId; moveStick(e); });
+const moveStick = e => { if (e.pointerId !== stick.id) return; const r = st.getBoundingClientRect(); let x = (e.clientX - r.left - r.width / 2) / (r.width / 2), y = (e.clientY - r.top - r.height / 2) / (r.height / 2); const L = Math.hypot(x, y); if (L > 1) { x /= L; y /= L; } stick.x = x; stick.y = y; knob.style.transform = `translate(${x * 36}px, ${y * 36}px)`; };
+st.addEventListener('pointermove', moveStick);
+const endStick = () => { stick.id = null; stick.x = stick.y = 0; knob.style.transform = ''; };
+st.addEventListener('pointerup', endStick); st.addEventListener('pointercancel', endStick);
+const jb = $('jump');
+jb.addEventListener('pointerdown', e => { e.preventDefault(); keys.add(' '); }); jb.addEventListener('pointerup', () => keys.delete(' ')); jb.addEventListener('pointercancel', () => keys.delete(' '));
+$('act').onclick = () => interact(); $('prompt').onclick = () => interact();
+
+// ---------- McGraw Tower interaction ----------
+let promptAct = null;
+function interact() { if (promptAct) promptAct(); }
+function updatePrompt() {
+  let text = null; promptAct = null;
+  const d = Math.hypot(P.pos.x - tower.x, P.pos.z - tower.z);
+  if (P.onTower) {
+    if (!tower.playing()) { text = 'Play the chimes'; promptAct = () => { tower.play(audio, settings.sound); toast('Far Above Cayuga\u2019s Waters'); }; }
+    else { text = 'Take the 161 steps back down'; promptAct = () => fade(() => { tower.leave(P); P.onTower = false; }); }
+  } else if (d < tower.r + 7 && P.mode !== 'fly' && Math.abs(P.pos.y - tower.baseY) < 6) {
+    text = 'Climb the 161 steps of McGraw Tower'; promptAct = () => fade(() => { tower.enter(P); P.onTower = true; P.vy = 0; if (P.mode === 'bike') setMode('walk'); cam.dist = 8; cam.pitch = 0.3; const q = Math.PI / 2; cam.yaw = tower.faceYaw + Math.round((cam.yaw - tower.faceYaw) / q) * q; });
+  }
+  $('prompt').hidden = !text; $('act').hidden = !text; if (text) $('promptText').textContent = text;
+}
+
+// ---------- maps ----------
+const mapImg = new Image(); mapImg.src = 'data/aerial_sm.jpg';
+const [ix0, ix1, iz0, iz1] = W.bounds;
+const mm = $('minimap'), mctx = mm.getContext('2d');
+function drawMini() {
+  if (!mapImg.complete) return;
+  const S = mm.width, span = P.mode === 'fly' ? 900 : 320, sx = mapImg.width / (ix1 - ix0), sz = mapImg.height / (iz1 - iz0);
+  mctx.save(); mctx.clearRect(0, 0, S, S); mctx.beginPath(); mctx.arc(S / 2, S / 2, S / 2, 0, 7); mctx.clip();
+  mctx.fillStyle = '#4a5a4e'; mctx.fillRect(0, 0, S, S);
+  mctx.translate(S / 2, S / 2); mctx.rotate(cam.yaw); const k = S / span;
+  mctx.drawImage(mapImg, (P.pos.x - ix0) * sx - span / 2 * sx, (P.pos.z - iz0) * sz - span / 2 * sz, span * sx, span * sz, -S / 2, -S / 2, S, S);
+  mctx.fillStyle = '#fff'; mctx.font = '600 20px Inter, system-ui'; mctx.textAlign = 'center'; mctx.shadowColor = '#000'; mctx.shadowBlur = 6;
+  const nx = (tower.x - P.pos.x) * k, nz = (tower.z - P.pos.z) * k;
+  if (Math.hypot(nx, nz) < S / 2 - 12) { mctx.fillStyle = '#b31b1b'; mctx.beginPath(); mctx.arc(nx, nz, 7, 0, 7); mctx.fill(); }
+  for (const n of npcs) if (n.root.visible) { const x = (n.root.position.x - P.pos.x) * k, z = (n.root.position.z - P.pos.z) * k; mctx.fillStyle = 'rgba(255,255,255,.7)'; mctx.fillRect(x - 2, z - 2, 4, 4); }
+  mctx.rotate(-cam.yaw);
+  mctx.fillStyle = '#fff'; mctx.fillText('N', Math.sin(cam.yaw) * -(S / 2 - 18), -Math.cos(cam.yaw) * (S / 2 - 18) + 7);
+  mctx.rotate(-(P.yaw - cam.yaw)); mctx.fillStyle = '#b31b1b'; mctx.strokeStyle = '#fff'; mctx.lineWidth = 3;
+  mctx.beginPath(); mctx.moveTo(0, -14); mctx.lineTo(10, 11); mctx.lineTo(0, 5); mctx.lineTo(-10, 11); mctx.closePath(); mctx.stroke(); mctx.fill();
+  mctx.restore();
+}
+mm.onclick = () => toggleMap();
+const bm = $('bigmap'), bmc = $('bigmapC'), bctx = bmc.getContext('2d');
+let bmRect = null;
+function toggleMap() { bm.hidden = !bm.hidden; if (!bm.hidden) { closePanels(); drawBig(); } }
+function drawBig() {
+  const dpr = Math.min(devicePixelRatio, 2), w = innerWidth, h = innerHeight; bmc.width = w * dpr; bmc.height = h * dpr; bmc.style.width = w + 'px'; bmc.style.height = h + 'px';
+  bctx.setTransform(dpr, 0, 0, dpr, 0, 0); bctx.fillStyle = '#101214'; bctx.fillRect(0, 0, w, h);
+  const s = Math.min((w - 40) / (ix1 - ix0), (h - 80) / (iz1 - iz0)), mw = (ix1 - ix0) * s, mh = (iz1 - iz0) * s, ox = (w - mw) / 2, oy = (h - mh) / 2 - 10;
+  bmRect = { ox, oy, s };
+  bctx.drawImage(mapImg, ox, oy, mw, mh);
+  bctx.font = '500 12px Inter, system-ui'; bctx.textAlign = 'center';
+  for (const p of PLACES) if (p.area || BIG.has(p.name)) { const x = ox + (p.x - ix0) * s, y = oy + (p.z - iz0) * s; bctx.fillStyle = 'rgba(0,0,0,.55)'; const tw = bctx.measureText(p.name).width + 10; bctx.fillRect(x - tw / 2, y - 9, tw, 18); bctx.fillStyle = p.area ? '#fff' : '#ffd7d7'; bctx.fillText(p.name, x, y + 4); }
+  const px = ox + (P.pos.x - ix0) * s, py = oy + (P.pos.z - iz0) * s;
+  bctx.fillStyle = '#b31b1b'; bctx.strokeStyle = '#fff'; bctx.lineWidth = 3; bctx.beginPath(); bctx.arc(px, py, 8, 0, 7); bctx.fill(); bctx.stroke();
+}
+bmc.onclick = e => {
+  const { ox, oy, s } = bmRect, x = (e.clientX - ox) / s + ix0, z = (e.clientY - oy) / s + iz0;
+  if (x < ix0 || x > ix1 || z < iz0 || z > iz1) { bm.hidden = true; return; }
+  bm.hidden = true; let best = null, bd = 40; for (const p of PLACES) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } }
+  go(best && !best.b ? best : { name: best?.name || 'Here', x, z, b: W.buildingAt(x, z) });
+};
+
+// ---------- labels ----------
+const labelDiv = $('labels'), pool = [];
+const v3 = new THREE.Vector3();
+function updateLabels() {
+  const show = settings.labels && started;
+  const range = P.mode === 'fly' ? 1400 : 380, cands = [];
+  if (show) for (const l of LBL) {
+    const d = Math.hypot(l.x - camera.position.x, l.z - camera.position.z);
+    if (d > (l.big ? range * 1.6 : l.area ? range * 2 : P.mode === 'fly' ? 250 : range) || d < 8) continue;
+    v3.set(l.x, l.y, l.z).project(camera); if (v3.z > 1 || Math.abs(v3.x) > 1.05 || Math.abs(v3.y) > 1.05) continue;
+    cands.push({ l, d, sx: (v3.x + 1) / 2 * innerWidth, sy: (1 - v3.y) / 2 * innerHeight, pr: d * (l.big ? 0.4 : l.area ? 0.6 : 1) });
+  }
+  cands.sort((a, b) => a.pr - b.pr);
+  const placed = [];
+  let n = 0;
+  for (const c of cands) {
+    if (n >= (P.mode === 'fly' ? 16 : 10)) break;
+    if (placed.some(p => Math.abs(p.x - c.sx) < 110 && Math.abs(p.y - c.sy) < 22)) continue;
+    placed.push({ x: c.sx, y: c.sy });
+    let el = pool[n]; if (!el) { el = document.createElement('div'); el.className = 'lbl'; labelDiv.appendChild(el); pool.push(el); }
+    if (el.textContent !== c.l.name) el.textContent = c.l.name;
+    el.className = 'lbl' + (c.l.big ? ' big' : '') + (c.l.area ? ' area' : '');
+    el.style.display = ''; el.style.opacity = Math.min(1, (range * 1.6 - c.d) / 150).toFixed(2);
+    el.style.transform = `translate(${c.sx.toFixed(0)}px, ${c.sy.toFixed(0)}px) translate(-50%, -100%)`; n++;
+  }
+  for (let i = n; i < pool.length; i++) pool[i].style.display = 'none';
+}
+
+// ---------- location ----------
+function updatePlace() {
+  const b = W.buildingAt(P.pos.x, P.pos.z);
+  let name = null, sub = '';
+  if (P.onTower) { name = 'McGraw Tower'; sub = 'Belfry, 21 bells'; }
+  else if (b && b.name) { name = b.name; sub = 'On the roof'; }
+  else {
+    let bd = 1e9, best = null;
+    for (const p of PLACES) { const d = Math.hypot(p.x - P.pos.x, p.z - P.pos.z) - (p.area ? 60 : (p.b ? Math.max(p.b.maxx - p.b.minx, p.b.maxz - p.b.minz) / 2 : 0)); if (d < bd) { bd = d; best = p; } }
+    if (best && bd < 50) { name = best.name; sub = best.area ? best.sub : 'Near'; }
+    else if (best && bd < 300) { name = 'Near ' + best.name; sub = ''; }
+  }
+  if (!name) name = P.pos.x < -700 ? 'Ithaca' : 'Cornell University';
+  if (P.mode === 'fly') sub = `${Math.round((P.pos.y - W.groundAt(P.pos.x, P.pos.z)) * 3.28)} ft up`;
+  $('placeName').textContent = name; $('placeSub').textContent = sub;
+}
+
+// ---------- player physics ----------
+const fwd = new THREE.Vector3(), right = new THREE.Vector3(), mv = new THREE.Vector3();
+function stepPlayer(dt) {
+  const inF = (keys.has('w') ? 1 : 0) - (keys.has('s') ? 1 : 0) - stick.y, inR = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0) + stick.x;
+  const run = keys.has('shift') || Math.hypot(stick.x, stick.y) > 0.92;
+  fwd.set(-Math.sin(cam.yaw), 0, -Math.cos(cam.yaw)); right.set(Math.cos(cam.yaw), 0, -Math.sin(cam.yaw));
+  const prev = P.pos.clone();
+  if (P.mode === 'fly') {
+    const sp = run ? 95 : 32, cp = Math.cos(cam.pitch);
+    const f3 = new THREE.Vector3(-Math.sin(cam.yaw) * cp, -Math.sin(cam.pitch), -Math.cos(cam.yaw) * cp);
+    mv.set(0, 0, 0).addScaledVector(f3, inF).addScaledVector(right, inR);
+    if (keys.has(' ')) mv.y += 1; if (keys.has('q') || keys.has('control') || keys.has('c')) mv.y -= 1;
+    if (mv.lengthSq() > 1) mv.normalize();
+    P.flyV.lerp(mv.multiplyScalar(sp), 1 - Math.exp(-dt * 3));
+    P.pos.addScaledVector(P.flyV, dt);
+    const g = W.groundAt(P.pos.x, P.pos.z, P.pos.y) + 1.5; if (P.pos.y < g) P.pos.y = g;
+    P.pos.y = Math.min(P.pos.y, 2200);
+    const hs = Math.hypot(P.flyV.x, P.flyV.z); if (hs > 1) P.yaw = Math.atan2(-P.flyV.x, -P.flyV.z);
+    P.speed = P.flyV.length();
+  } else if (P.mode === 'bike') {
+    const steer = -inR * dt * (1.9 - Math.min(1, P.speed / 14) * 0.8);
+    P.heading += steer * (P.speed > 0.2 ? 1 : 0.6);
+    const target = inF > 0 ? (run ? 13 : 8.5) * inF : 0;
+    if (inF < 0) P.speed = Math.max(0, P.speed - dt * 12); else P.speed += (target - P.speed) * (1 - Math.exp(-dt * (target > P.speed ? 0.9 : 0.5)));
+    // gravity on slopes
+    const ahead = W.terrain.at(P.pos.x - Math.sin(P.heading) * 2, P.pos.z - Math.cos(P.heading) * 2) - W.terrain.at(P.pos.x, P.pos.z);
+    P.speed = Math.max(0, Math.min(22, P.speed - ahead * dt * 2.2));
+    P.pos.x -= Math.sin(P.heading) * P.speed * dt; P.pos.z -= Math.cos(P.heading) * P.speed * dt;
+    P.yaw = P.heading;
+    if (performance.now() - cam.lastDrag > 1200) cam.yaw += (angDiff(P.heading, cam.yaw)) * (1 - Math.exp(-dt * 2.5));
+  } else {
+    mv.set(0, 0, 0).addScaledVector(fwd, inF).addScaledVector(right, inR); if (mv.lengthSq() > 1) mv.normalize();
+    const sp = (run ? 6.2 : 2.4) * (P.onTower ? 0.6 : 1), want = mv.length() * sp;
+    P.speed += (want - P.speed) * (1 - Math.exp(-dt * 10));
+    if (mv.lengthSq() > 0.001) { const ty = Math.atan2(-mv.x, -mv.z); P.yaw += angDiff(ty, P.yaw) * (1 - Math.exp(-dt * 12)); P.pos.x += mv.x / mv.length() * P.speed * dt; P.pos.z += mv.z / mv.length() * P.speed * dt; }
+  }
+  if (P.mode !== 'fly') {
+    if (P.onTower) tower.clamp(P.pos);
+    else W.collide(P.pos, P.mode === 'bike' ? 0.6 : 0.35, P.pos.y);
+    const g = P.onTower ? tower.floorY : W.groundAt(P.pos.x, P.pos.z, P.pos.y + 0.01);
+    if (P.grounded && keys.has(' ')) { P.vy = P.mode === 'bike' ? 4.5 : 5.2; P.grounded = false; }
+    P.vy -= 20 * dt; P.pos.y += P.vy * dt;
+    if (P.pos.y <= g + 0.02 || (P.grounded && P.pos.y - g < 0.6 && P.vy <= 0)) { P.pos.y = g; P.vy = 0; P.grounded = true; } else if (P.pos.y > g + 0.6) P.grounded = false;
+  }
+  const B = W.world.outer; P.pos.x = Math.max(B[0] + 50, Math.min(B[1] - 50, P.pos.x)); P.pos.z = Math.max(B[2] + 50, Math.min(B[3] - 50, P.pos.z));
+  player.rotation.y = P.yaw;
+  const real = P.pos.distanceTo(prev) / Math.max(dt, 1e-4);
+  animatePerson(player, dt, P.mode === 'walk' ? Math.min(real, 8) : P.speed, P.mode === 'fly' ? 'fly' : P.mode === 'bike' ? 'bike' : (!P.grounded ? 'air' : 'walk'));
+}
+const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+
+// ---------- camera ----------
+const camDir = new THREE.Vector3(), tmp = new THREE.Vector3();
+function updateCamera(dt) {
+  cam.target.lerp(tmp.set(P.pos.x, P.pos.y + (P.mode === 'fly' ? 1.2 : 1.55), P.pos.z), started ? 1 - Math.exp(-dt * 14) : 1);
+  const cp = Math.cos(cam.pitch);
+  camDir.set(Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp);
+  let d = cam.dist;
+  for (let t = 0.8; t < d; t += Math.max(0.6, d / 14)) {
+    tmp.copy(cam.target).addScaledVector(camDir, t);
+    const b = W.buildingAt(tmp.x, tmp.z);
+    if (b && !b.custom && tmp.y < b.top && tmp.y > b.base - 2) { d = Math.max(0.8, t - 0.5); break; }
+  }
+  cam.cur = cam.cur === undefined ? d : (d < cam.cur ? d : cam.cur + (d - cam.cur) * (1 - Math.exp(-dt * 3)));
+  camera.position.copy(cam.target).addScaledVector(camDir, cam.cur);
+  const gy = W.groundAt(camera.position.x, camera.position.z, camera.position.y) + 0.4; if (camera.position.y < gy) camera.position.y = gy;
+  camera.lookAt(cam.target);
+  player.visible = cam.cur > 1.2;
+}
+
+// ---------- main loop ----------
+let last = performance.now(), acc = 0, frame = 0, lastHour = -1, treeT = 0;
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; frame++;
+  const date = simDate(), parts = ithacaParts(date);
+  if (!started) { // title fly-around
+    titleT += dt;
+    const a = titleT * 0.05 + 2.2;
+    camera.position.set(tower.x + Math.sin(a) * 210, tower.baseY + 95, tower.z + Math.cos(a) * 210);
+    camera.lookAt(tower.x, tower.baseY + 25, tower.z);
+    cam.target.set(P.pos.x, P.pos.y + 1.55, P.pos.z);
+  } else { stepPlayer(dt); updateCamera(dt); }
+  if (settings.npc) tickNPCs(dt);
+  tower.update(date, dt);
+  const focus = started ? P.pos : tmp.set(tower.x, tower.baseY, tower.z);
+  const hi = settings.q === 'high', ext = P.mode === 'fly' ? 420 : 110;
+  const sc = sky.sun.shadow.camera; if (sc.right !== ext) { sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix(); }
+  sky.update(date, wx.kind, focus); sky.tickPrecip(dt, camera.position);
+  W.wallMat.emissiveIntensity = sky.state.night * 1.4;
+  snowUniform.value += ((wx.snowGround ? 1 : 0) - snowUniform.value) * Math.min(1, dt * 0.8);
+  if ((treeT -= dt) < 0) { treeT = 0.4; W.trees.update(camera.position, hi ? (P.mode === 'fly' ? 3200 : 1800) : (P.mode === 'fly' ? 1600 : 650)); }
+  if (frame % 2 === 0) updateLabels();
+  if (frame % 15 === 0 && started) { updatePlace(); updatePrompt(); drawMini(); store.pos = P.onTower ? null : [P.pos.x, P.pos.y, P.pos.z]; if (frame % 300 === 0) save(); }
+  else if (frame % 3 === 0 && started) drawMini();
+  if (frame % 30 === 0) {
+    const dl = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' });
+    $('clock').textContent = `${dl} · ${fmtT(parts.min)}${wx.live && wx.real ? ' · ' + Math.round(wx.live.t) + '°F ' + wx.live.label : ''}`;
+    $('dateLabel').textContent = dl; $('todLabel').textContent = fmtT(parts.min);
+    if (document.activeElement !== tod) tod.value = parts.min;
+    const hr = Math.floor(parts.min / 60);
+    if (lastHour !== -1 && hr !== lastHour && timeS.real && started && settings.sound) audio.strike(hr % 12 || 12, Math.hypot(P.pos.x - tower.x, P.pos.z - tower.z));
+    lastHour = hr;
+  }
+  audio.update(P.mode === 'fly' ? P.speed : 0);
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+if (new URLSearchParams(location.search).has('play')) start();
+window.__sim = { get frame() { return frame; }, P, cam, W, tower, setMode, go, PLACES, renderer, start, timeS, setWx };

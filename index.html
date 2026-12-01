@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Cornell Simulator</title>
+<meta name="description" content="Explore a detailed 3D model of Cornell University and Ithaca in your browser: climb McGraw Tower, walk the Arts Quad, cross the gorges, bike down Libe Slope.">
+<meta property="og:title" content="Cornell Simulator">
+<meta property="og:description" content="A walkable 3D Cornell built from LiDAR, aerial imagery and OpenStreetMap.">
+<meta property="og:image" content="assets/og.jpg">
+<meta name="theme-color" content="#0f1114">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23B31B1B'/%3E%3Cpath d='M14 4h4l1 4v17h-6V8z' fill='%23fff'/%3E%3Cpath d='M16 1l2 3h-4z' fill='%23fff'/%3E%3Crect x='11' y='25' width='10' height='3' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="labels"></div>
+
+<div class="title" id="title">
+  <div class="title-mid">
+    <h1>Cornell <span>Simulator</span></h1>
+    <p class="title-sub">A walkable 3D Cornell and Ithaca, built from LiDAR, aerial photos and OpenStreetMap.</p>
+    <div class="title-bar" id="bar"><b></b></div>
+    <p class="title-note" id="note">Loading campus</p>
+    <nav class="title-menu" id="menu">
+      <button class="btn solid" data-act="play">Play</button>
+      <button class="btn" data-act="look">Customize character</button>
+    </nav>
+  </div>
+  <div class="title-foot"><span id="titlePlace">McGraw Tower</span><span>© OpenStreetMap contributors · USGS 3DEP LiDAR · USDA NAIP</span></div>
+</div>
+
+<div class="hud" id="hud" hidden>
+  <div class="hud-tl">
+    <div class="place" id="place"><b id="placeName">Ho Plaza</b><span id="placeSub"></span></div>
+  </div>
+  <div class="hud-tr">
+    <button class="ib" id="searchBtn" title="Search places (/)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+    <button class="ib" id="locBtn" title="Show my location"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg></button>
+    <button class="ib" id="timeBtn" title="Time and weather (T)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg></button>
+    <button class="ib" id="lookBtn" title="Character"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-4 3.6-6 7-6s6.2 2 7 6"/></svg></button>
+    <button class="ib" id="setBtn" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+  </div>
+  <div class="clock" id="clock"></div>
+  <div class="modes" id="modes">
+    <button data-m="walk" class="on"><kbd>1</kbd>Walk</button>
+    <button data-m="bike"><kbd>2</kbd>Bike</button>
+    <button data-m="fly"><kbd>3</kbd>Fly</button>
+  </div>
+  <canvas class="minimap" id="minimap" width="360" height="360" title="Map (M)"></canvas>
+  <div class="keys" id="keys"><kbd>WASD</kbd> move <kbd>Shift</kbd> run <kbd>Space</kbd> jump <kbd>drag</kbd> look <kbd>/</kbd> search <kbd>M</kbd> map</div>
+  <div class="prompt" id="prompt" hidden><kbd>E</kbd><span id="promptText"></span></div>
+  <div class="toast" id="toast"></div>
+  <div class="stick" id="stick"><i></i></div>
+  <button class="jump" id="jump">Jump</button>
+  <button class="act" id="act" hidden>E</button>
+</div>
+
+<div class="panel search" id="searchPanel" hidden>
+  <input id="q" placeholder="Search places and buildings" autocomplete="off" spellcheck="false">
+  <ul id="results"></ul>
+</div>
+
+<div class="panel side" id="timePanel" hidden>
+  <h3>Time and weather</h3>
+  <label class="row"><input type="checkbox" id="realTime" checked> Follow real Ithaca time</label>
+  <input type="range" id="tod" min="0" max="1440" step="1">
+  <div class="row between"><span id="todLabel"></span><span class="days"><button id="dPrev" title="Previous day">‹</button><span id="dateLabel"></span><button id="dNext" title="Next day">›</button></span></div>
+  <label class="row"><input type="checkbox" id="realWx" checked> Real Ithaca weather <span id="wxLabel" class="muted"></span></label>
+  <div class="seg" id="wxSeg"><button data-w="clear">Clear</button><button data-w="cloudy">Cloudy</button><button data-w="rain">Rain</button><button data-w="snow">Snow</button></div>
+  <label class="row"><input type="checkbox" id="snowGround"> Snow on the ground</label>
+</div>
+
+<div class="panel side" id="setPanel" hidden>
+  <h3>Settings</h3>
+  <div class="row between"><span>Graphics</span><span class="seg small" id="qSeg"><button data-q="low">Low</button><button data-q="high">High</button></span></div>
+  <label class="row"><input type="checkbox" id="labelsOn" checked> Building labels</label>
+  <label class="row"><input type="checkbox" id="npcOn" checked> Students walking</label>
+  <label class="row"><input type="checkbox" id="soundOn" checked> Sound</label>
+  <p class="muted small">Data: © OpenStreetMap contributors (ODbL) · USGS 3DEP LiDAR and elevation · USDA NAIP aerial imagery. Unofficial, not affiliated with Cornell University.</p>
+</div>
+
+<div class="panel look" id="lookPanel" hidden>
+  <h3>Your character</h3>
+  <div id="swatches"></div>
+  <div class="row between"><button class="btn" id="lookRandom">Random</button><button class="btn solid" id="lookDone">Done</button></div>
+</div>
+
+<div class="bigmap" id="bigmap" hidden><canvas id="bigmapC"></canvas><p>Click anywhere to go there · <kbd>M</kbd> or <kbd>Esc</kbd> to close</p></div>
+<div class="fade" id="fade"></div>
+<noscript><p style="padding:2em">Cornell Simulator needs JavaScript and WebGL.</p></noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
