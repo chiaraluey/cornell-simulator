@@ -168,8 +168,14 @@ function addRidge(b) {
   const n = xs.length, cx = xs.reduce((a, v) => a + v) / n, cz = zs.reduce((a, v) => a + v) / n;
   let sxx = 0, szz = 0, sxz = 0; for (let i = 0; i < n; i++) { const dx = xs[i] - cx, dz = zs[i] - cz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
   const ang = 0.5 * Math.atan2(2 * sxz, sxx - szz), ux = Math.cos(ang), uz = Math.sin(ang);
-  let hw = 0; for (let i = 0; i < n; i++) hw = Math.max(hw, Math.abs((xs[i] - cx) * -uz + (zs[i] - cz) * ux));
-  if (hw < 3 || hw > 30) return;
+  let hw = 0, l0 = 1e9, l1 = -1e9, w0 = 1e9, w1 = -1e9, area = 0;
+  for (let i = 0; i < n; i++) {
+    const w = (xs[i] - cx) * -uz + (zs[i] - cz) * ux, l = (xs[i] - cx) * ux + (zs[i] - cz) * uz, j = (i + 1) % n;
+    hw = Math.max(hw, Math.abs(w)); w0 = Math.min(w0, w); w1 = Math.max(w1, w); l0 = Math.min(l0, l); l1 = Math.max(l1, l);
+    area += xs[i] * zs[j] - xs[j] * zs[i];
+  }
+  // only near-rectangular footprints: on L/U shapes the ridge planes would not match the walls
+  if (hw < 3 || hw > 30 || Math.abs(area) / 2 < 0.85 * (w1 - w0) * (l1 - l0) || Math.abs(w0 + w1) > 0.2 * (w1 - w0)) return;
   b.g = [cx, cz, ux, uz, hw, b.t]; b.t += Math.min(hw * 0.7, 9);
 }
 
