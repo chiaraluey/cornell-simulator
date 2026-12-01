@@ -18,8 +18,9 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadow
 const gl = renderer.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info');
 const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '';
 const softGPU = /swiftshader|llvmpipe|software/i.test(gpu);
-const store = JSON.parse(localStorage.getItem('cornellsim') || '{}');
-const save = () => localStorage.setItem('cornellsim', JSON.stringify(store));
+let store = {};
+try { store = JSON.parse(localStorage.getItem('cornellsim') || '{}') || {}; } catch { }
+const save = () => { try { localStorage.setItem('cornellsim', JSON.stringify(store)); } catch { } };
 const settings = Object.assign({ q: softGPU || touch ? 'low' : 'high', labels: true, npc: true, sound: true }, store.settings || {});
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 60000);
