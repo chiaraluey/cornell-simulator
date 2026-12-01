@@ -17,7 +17,9 @@ if (touch) document.body.classList.add('touch');
 
 // ---------- renderer ----------
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !touch, powerPreference: 'high-performance', logarithmicDepthBuffer: false });
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: !touch, powerPreference: 'high-performance', logarithmicDepthBuffer: false }); }
+catch (e) { $('note').textContent = 'Your browser or graphics card does not support WebGL 2, which Cornell Simulator needs.'; throw e; }
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
