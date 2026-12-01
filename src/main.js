@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { loadWorld, buildWorld, snowUniform } from './world.js';
 import { makeSky, ithacaParts, ithacaDate } from './sky.js';
-import { makePerson, setLook, animatePerson, LOOK_OPTS, randomLook } from './character.js';
+import { makeHistory } from './history.js';
+import { makePerson, setLook, animatePerson, LOOK_OPTS, randomLook, finishPeople } from './character.js';
 import { makeTower } from './tower.js';
 import { Audio } from './audio.js';
 import { makeCornell } from './cornell.js';
@@ -52,7 +53,7 @@ const audio = new Audio();
 
 // ---------- state ----------
 const look = Object.assign(randomLook(), store.look || {});
-const player = makePerson(look); scene.add(player);
+const player = makePerson(look, { model: 'rpm' }); scene.add(player);
 const P = { pos: player.position, vy: 0, yaw: 0, heading: 0, speed: 0, mode: 'walk', grounded: true, onTower: false, flyV: new THREE.Vector3() };
 const cam = { yaw: 0, pitch: 0.28, dist: 6, target: new THREE.Vector3(), dragging: false, lastDrag: -10 };
 const keys = new Set();
@@ -510,6 +511,7 @@ const C = makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, store,
   setTime: m => { timeS.real = false; $('realTime').checked = false; timeS.min = m; },
   setSnow: v => { wx.snowGround = v; $('snowGround').checked = v; } });
 S = makePeople({ scene, camera, P, npcs, PLACES, toast, wx, C, player, timeMin: () => ithacaParts(simDate()).min, placeName: () => $('placeName').textContent });
+const hist = makeHistory({ PLACES, P, statues: C.statues });
 C.setHooks({ targets: () => npcs, onNpcHit: n => S.hit(n) });
 sky.onFlash(() => audio.thunder());
 let last = performance.now(), acc = 0, frame = 0, lastHour = -1, treeT = 0;
@@ -526,6 +528,7 @@ function loop(now) {
   if (settings.npc) tickNPCs(dt);
   tower.update(date, dt);
   C.update(dt, parts.min, started); if (started) S.update(dt);
+  hist.update(dt, started && !P.onTower && P.mode !== 'fly');
   document.body.classList.toggle('talking', S.open);
   const focus = started ? P.pos : tmp.set(tower.x, tower.baseY, tower.z);
   const hi = settings.q === 'high', ext = P.mode === 'fly' ? 420 : 110;
@@ -551,6 +554,7 @@ function loop(now) {
     lastHour = hr;
   }
   audio.update(P.mode === 'fly' ? P.speed : 0);
+  finishPeople();
   if (hi && canBloom) composer.render(); else renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }

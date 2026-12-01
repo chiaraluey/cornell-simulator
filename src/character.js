@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SU from 'three/addons/utils/SkeletonUtils.js';
 
 export const LOOK_OPTS = {
   top: ['#b31b1b', '#f2efe8', '#222428', '#2f4f7f', '#5c6b4f', '#d9a441', '#7a3e6b', '#e3e7ea'],
@@ -17,7 +19,7 @@ function chestTex(color) {
 }
 
 // A small low-poly person, ~1.75 m. pivot at the feet.
-export function makePerson(look, { logo = true, bike = false } = {}) {
+export function makePerson(look, { logo = true, bike = false, real = true, model, statue } = {}) {
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const M = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
   const mats = { top: M(look.top), bottom: M(look.bottom), skin: M(look.skin), hair: M(look.hair), shoe: M('#ececec') };
@@ -60,11 +62,111 @@ export function makePerson(look, { logo = true, bike = false } = {}) {
     const hook = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 4, 8, Math.PI), M('#2a2a2a')); hook.position.set(0.045, 0.98, 0); hook.rotation.z = Math.PI;
     umbrella.add(canopy, pole, hook); umbrella.position.set(0.24, 0, -0.42);
   }
-  root.userData = { body, legs, arms, mats, bike: bikeG, head, umbrella, phase: Math.random() * 6 };
+  root.userData = { body, legs, arms, mats, bike: bikeG, head, umbrella, phase: Math.random() * 6, look: { ...look }, statue };
+  if (real) { root.userData.model = model ?? (Math.random() < 0.6 ? 'rpm' : 'mich'); crowd.push(root); if (RIG) rig(root); }
   return root;
 }
 
+// Realistic skinned humans (three.js example avatars) driven by retargeted Mixamo clips.
+// The box person above stays as the fallback while they load, and its limb groups remain the
+// pose API: other modules set arms[i].rotation.x and finishPeople() aims the real bones to match.
+const MODELS = {
+  rpm: { file: 'readyplayer.me.glb', yaw: 0, pre: '', hide: ['Wolf3D_Headwear'] },
+  mich: { file: 'Michelle.glb', yaw: Math.PI, pre: 'mixamorig' },
+};
+const crowd = [];
+let RIG = null;
+export const peopleReady = (async () => {
+  const L = new GLTFLoader(), base = './data/people/';
+  const [anims, ...g] = await Promise.all([fetch(base + 'anims.json').then(r => r.json()), ...Object.values(MODELS).map(m => L.loadAsync(base + m.file))]);
+  RIG = {};
+  Object.keys(MODELS).forEach((k, i) => { RIG[k] = { scene: g[i].scene, clips: Object.fromEntries(anims[k].map(c => [c.name, THREE.AnimationClip.parse(c)])) }; });
+  for (const p of crowd) rig(p);
+})().catch(e => console.warn('people models unavailable', e));
+
+const WHITE = new THREE.Color('#ffffff');
+function rig(p) {
+  const u = p.userData, M = MODELS[u.model], R = RIG[u.model];
+  if (!R || u.rig) return;
+  const shadow = u.body.children.some(o => o.isMesh && o.castShadow);
+  u.body.traverse(o => { if (o.isMesh && !isIn(o, u.umbrella)) o.visible = false; });
+  const m = SU.clone(R.scene); m.rotation.y = M.yaw;
+  const mats = {};
+  m.traverse(o => {
+    if (!o.isMesh) return;
+    if (M.hide?.includes(o.name)) { o.visible = false; return; }
+    o.material = u.statue ?? o.material.clone(); mats[o.name] = o.material;
+    o.castShadow = shadow || !!u.statue; o.frustumCulled = false;
+  });
+  u.body.add(m);
+  const mixer = new THREE.AnimationMixer(m), act = {};
+  for (const [n, c] of Object.entries(R.clips)) { act[n] = mixer.clipAction(c); act[n].play(); act[n].setEffectiveWeight(n === 'Idle' ? 1 : 0); }
+  mixer.update(Math.random() * 2);
+  const b = n => m.getObjectByName(M.pre + n);
+  u.rig = { m, mixer, act, mats, w: { Idle: 1, Walk: 0, Run: 0 },
+    arm: ['Left', 'Right'].map(s => [b(s + 'Arm'), b(s + 'ForeArm'), b(s + 'Hand')]),
+    leg: ['Left', 'Right'].map(s => [b(s + 'UpLeg'), b(s + 'Leg'), b(s + 'Foot')]) };
+  if (!u.statue) setLook(p, u.look);
+}
+const isIn = (o, g) => { for (; o; o = o.parent) if (o === g) return true; return false; };
+
+function lookRig(p, look) {
+  const u = p.userData, m = u.rig.mats;
+  if (u.model === 'rpm') {
+    const solid = (k, c) => { const x = m[k]; if (!x) return; x.map = null; x.color.set(c); x.roughness = 0.9; x.needsUpdate = true; };
+    solid('Wolf3D_Outfit_Top', look.top); solid('Wolf3D_Outfit_Bottom', look.bottom);
+    const sk = new THREE.Color(look.skin).lerp(WHITE, 0.25);
+    for (const k of ['Wolf3D_Head', 'Wolf3D_Body']) m[k]?.color.copy(sk);
+    m.Wolf3D_Beard?.color.set(look.hair).lerp(WHITE, 0.15);
+  }
+}
+
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _e = new THREE.Euler();
+function aim(bone, child, rx, rz, body) {
+  _d.set(0, -1, 0).applyEuler(_e.set(-rx, 0, rz)).transformDirection(body.matrixWorld);
+  bone.getWorldPosition(_a); child.getWorldPosition(_b); _c.subVectors(_b, _a).normalize();
+  _q.setFromUnitVectors(_c, _d); bone.parent.getWorldQuaternion(_p);
+  bone.quaternion.premultiply(_p.clone().invert().multiply(_q).multiply(_p));
+  bone.updateMatrixWorld(true);
+}
+function blendRig(u, dt, speed, pose) {
+  const r = u.rig, walk = pose === 'walk', tgt = { Idle: 1, Walk: 0, Run: 0 };
+  if (walk && speed > 0.3) { const k = THREE.MathUtils.smoothstep(speed, 3.2, 5.5); tgt.Idle = 0; tgt.Walk = 1 - k; tgt.Run = k; }
+  const f = 1 - Math.exp(-dt * 8);
+  for (const n in r.w) { r.w[n] += (tgt[n] - r.w[n]) * f; r.act[n].setEffectiveWeight(r.w[n]); }
+  r.act.Walk.timeScale = THREE.MathUtils.clamp(speed / 1.6, 0.6, 3);
+  r.act.Run.timeScale = THREE.MathUtils.clamp(speed / 5.2, 0.7, 2.4);
+  r.mixer.update(dt);
+  r.dirty = true; r.pose = pose; r.swing = [u.arms[0].rotation.x, u.arms[1].rotation.x];
+}
+// Call once per frame after every system has set its gestures, right before rendering.
+export function finishPeople() {
+  for (const p of crowd) {
+    const u = p.userData, r = u.rig;
+    if (!r || !r.dirty || !p.visible || !p.parent) continue;
+    r.dirty = false;
+    const free = r.pose === 'walk';
+    const armOn = [0, 1].map(i => !free || Math.abs(u.arms[i].rotation.x - r.swing[i]) > 1e-3 || (i === 0 && u.waveT > 0));
+    if (!armOn[0] && !armOn[1] && free && !u.umbrella.visible) continue;
+    p.updateMatrixWorld(true);
+    for (let i = 0; i < 2; i++) {
+      const [up, fore, hand] = r.arm[i];
+      if (i === 1 && u.umbrella.visible && !armOn[1]) { aim(up, fore, 0.35, 0.12, u.body); aim(fore, hand, -1.35, 0, u.body); continue; }
+      if (!armOn[i]) continue;
+      const rx = u.arms[i].rotation.x, rz = u.arms[i].rotation.z;
+      if (i === 1 && u.umbrella.visible) { aim(up, fore, 0.35, 0.12, u.body); aim(fore, hand, -1.35, 0, u.body); continue; }
+      aim(up, fore, rx, rz, u.body); aim(fore, hand, rx * 1.05, rz, u.body);
+    }
+    if (!free) for (let i = 0; i < 2; i++) {
+      const [up, knee, foot] = r.leg[i], lx = u.legs[i].rotation.x;
+      aim(up, knee, lx, 0, u.body); aim(knee, foot, r.pose === 'bike' ? lx + 1.35 : lx * 0.4 + (r.pose === 'air' ? 0.6 : 0), 0, u.body);
+    }
+  }
+}
+
 export function setLook(p, look) {
+  p.userData.look = { ...look };
+  if (p.userData.rig) lookRig(p, look);
   const m = p.userData.mats;
   m.top.color.set(look.top); m.bottom.color.set(look.bottom); m.skin.color.set(look.skin); m.hair.color.set(look.hair);
   if (m.front) { m.front.map?.dispose(); m.front.map = chestTex(look.top); m.front.needsUpdate = true; }
@@ -91,6 +193,7 @@ export function animatePerson(p, dt, speed, pose) {
     u.arms[0].rotation.x = -s * amp * 0.8; u.arms[1].rotation.x = s * amp * 0.8;
     u.body.position.y = Math.abs(Math.cos(u.phase)) * amp * 0.06;
   }
+  if (u.rig) blendRig(u, dt, speed, pose);
   if (u.umbrella.visible) { u.arms[1].rotation.x = 1.05; u.arms[1].rotation.z = 0.15; } else u.arms[1].rotation.z = 0;
   if (u.waveT > 0) { u.waveT -= dt; u.arms[0].rotation.x = -2.75; u.arms[0].rotation.z = -0.25 + Math.sin(u.waveT * 16) * 0.3; } else u.arms[0].rotation.z = 0;
 }

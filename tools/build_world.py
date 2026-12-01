@@ -2,6 +2,7 @@
 import glob, json, math, os, struct, gzip
 import xml.etree.ElementTree as ET
 import numpy as np
+import geo
 from PIL import Image, ImageDraw
 from scipy import ndimage
 from shapely.geometry import Polygon, LineString, MultiPolygon, Point
@@ -21,7 +22,7 @@ os.makedirs(OUT, exist_ok=True)
 print("world", X0, X1, Z0, Z1)
 
 # ---------------- DEM ----------------
-dem = np.array(Image.open(f"{RAW}/dem4.tif"), dtype=np.float32)  # rows north->south, pixel centres
+dem = geo.dem("dem4.tif", geo.INNER, (round((Z1 - Z0) / 4), round((X1 - X0) / 4)))  # rows north->south, pixel centres
 
 R4, C4 = dem.shape
 
@@ -97,6 +98,7 @@ W1, H1 = int(X1 - X0), int(Z1 - Z0)
 dsm = np.full((H1, W1), -1e9, np.float32)
 vegret = np.zeros((H1, W1), np.uint16)
 R = 6378137
+gsum = np.zeros((R4, C4)); gcnt = np.zeros((R4, C4))
 for f in glob.glob(f"{RAW}/lidar/*.npz"):
     d = np.load(f)
     lon = d["x"] / R * 180 / math.pi
@@ -108,6 +110,15 @@ for f in glob.glob(f"{RAW}/lidar/*.npz"):
     np.maximum.at(dsm, (ri[ok], ci[ok]), d["z"][ok])
     mv = ok & (d["n"] > 1) & (d["r"] < d["n"])  # non-last returns: canopy
     np.add.at(vegret, (ri[mv], ci[mv]), 1)
+    g = (d["c"] == 2) & (ci >= 0) & (ci < W1) & (ri >= 0) & (ri < H1)
+    np.add.at(gsum, (ri[g] * R4 // H1, ci[g] * C4 // W1), d["z"][g]); np.add.at(gcnt, (ri[g] * R4 // H1, ci[g] * C4 // W1), 1)
+# lidar bare-earth points refine the DEM; gaps under buildings get the smoothly interpolated correction
+have = gcnt > 0
+res = np.where(have, gsum / np.maximum(gcnt, 1) - dem, 0).astype(np.float32)
+wsum = ndimage.gaussian_filter(have.astype(np.float32), 3)
+fill = ndimage.gaussian_filter(res, 3) / np.maximum(wsum, 1e-3)
+dem = dem + np.where(have, res, np.where(wsum > 0.02, fill, 0))
+print("lidar ground cells", float(have.mean()))
 gz1 = sample(dem, *np.meshgrid(X0 + 0.5 + np.arange(W1), Z0 + 0.5 + np.arange(H1)))
 ndsm = np.where(dsm > -1e8, dsm - gz1, 0).astype(np.float32)
 ndsm[(ndsm > 90) | (ndsm < -5)] = 0
@@ -291,7 +302,7 @@ gz_ = (gz_ + rng0.integers(-2, 3, gz_.shape)).ravel(); gx_ = (gx_ + rng0.integer
 ok = (chm[gz_, gx_] > 3.0) & (cmax[gz_, gx_] > 4.5) & (cmax[gz_, gx_] < 45) & (vegfrac[gz_, gx_] > 0.02) & ~bmask[gz_, gx_]
 rr, cc = gz_[ok], gx_[ok]
 hts_override = cmax[rr, cc]
-aer = Image.open(f"{RAW}/naip4000.jpg").convert("RGB")
+aer = geo.naip_inner()
 A = np.asarray(aer)
 ax_ = ((cc + 0.5) / W1 * A.shape[1]).astype(int).clip(0, A.shape[1] - 1)
 az_ = ((rr + 0.5) / H1 * A.shape[0]).astype(int).clip(0, A.shape[0] - 1)
@@ -316,11 +327,11 @@ def write_h(grid, path):
     open(path, "wb").write(struct.pack("<II", grid.shape[1], grid.shape[0]) + q.tobytes())
 
 write_h(dem, f"{OUT}/terrain.bin")
-dout = np.array(Image.open(f"{RAW}/dem_outer.tif"), dtype=np.float32)
+dout = geo.dem("dem_outer.tif", geo.OUTER, (512, 512))
 write_h(dout, f"{OUT}/outer.bin")
 aer.save(f"{OUT}/aerial.jpg", quality=82, optimize=True, progressive=True)
 aer.resize((1024, 1024), Image.LANCZOS).save(f"{OUT}/aerial_sm.jpg", quality=80)
-Image.open(f"{RAW}/naip_outer.jpg").convert("RGB").save(f"{OUT}/outer.jpg", quality=78, optimize=True)
+geo.naip_outer().save(f"{OUT}/outer.jpg", quality=78, optimize=True)
 
 world = {
     "origin": [OLAT, OLON], "k": [KX, KZ],

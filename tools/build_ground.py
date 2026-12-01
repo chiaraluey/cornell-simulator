@@ -4,6 +4,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from scipy import ndimage
+import geo
 
 RAW, OUT, N, SS = "data_raw", "data", 4096, 2
 W = json.load(open(f"{OUT}/world.json"))
@@ -26,7 +27,7 @@ def coords(refs):
     return [nodes[r] for r in refs if r in nodes]
 
 # ---- land cover from NAIP: vegetation vs hard surfaces ----
-A = np.asarray(Image.open(f"{RAW}/naip4000.jpg").convert("RGB").resize((N, N)), dtype=np.float32) / 255
+A = np.asarray(geo.naip_inner(N), dtype=np.float32) / 255
 r, g, b = A[..., 0], A[..., 1], A[..., 2]
 lum = A.mean(-1)
 veg = ndimage.gaussian_filter(((2 * g - r - b) > 0.035).astype(np.float32) + (lum < 0.16) * 0.6, 1.5)

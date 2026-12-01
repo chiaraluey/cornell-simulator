@@ -54,7 +54,7 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
     for (const [name, at, other] of [['Ezra Cornell', E, A], ['Andrew Dickson White', A, E]]) {
       const gy = W.groundAt(at[0], at[1]);
       const ped = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.7, 1.6), stone); ped.position.set(at[0], gy + 0.85, at[1]); ped.castShadow = ped.receiveShadow = true; scene.add(ped);
-      const s = makePerson(randomLook(), { logo: false });
+      const s = makePerson(randomLook(), { logo: false, model: 'rpm', statue: bronze });
       s.traverse(o => { if (o.isMesh) { o.material = bronze; o.castShadow = true; } });
       s.scale.setScalar(1.35); s.position.set(at[0], gy + 1.7, at[1]); s.rotation.y = yawTo(at, other); scene.add(s);
       statues.push({ name, s, home: at, gy, yaw: s.rotation.y, t: 0 });
@@ -133,7 +133,7 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
   const HP = place('Ho Plaza');
   let TD = null;
   if (HP) {
-    const root = makePerson({ top: '#b31b1b', bottom: '#5b3b24', skin: '#6e4a2c', hair: '#5b3b24' });
+    const root = makePerson({ top: '#b31b1b', bottom: '#5b3b24', skin: '#6e4a2c', hair: '#5b3b24' }, { real: false });
     const fur = new THREE.MeshStandardMaterial({ color: '#5b3b24', roughness: 1 }), tan = new THREE.MeshStandardMaterial({ color: '#b48a5c', roughness: 1 });
     const bx = (w, h, d, m, x, y, z) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z); me.castShadow = true; root.userData.body.add(me); };
     bx(0.09, 0.09, 0.05, fur, -0.1, 1.8, 0.02); bx(0.09, 0.09, 0.05, fur, 0.1, 1.8, 0.02); bx(0.13, 0.09, 0.08, tan, 0, 1.57, -0.15); bx(0.05, 0.03, 0.02, fur, 0, 1.6, -0.195);
@@ -213,5 +213,5 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
     if (wx.snowGround && ground && P.mode === 'walk' && !P.onTower && slope() > 0.09) return ['Sled down this hill', () => startSled(false)];
     return null;
   }
-  return { get concert() { return concertT > 0; }, update, prompt, check, stepSled, throwBall, launch, setHooks: h => { hooks = h; }, get sledding() { return !!sled; }, stopSled };
+  return { statues, get concert() { return concertT > 0; }, update, prompt, check, stepSled, throwBall, launch, setHooks: h => { hooks = h; }, get sledding() { return !!sled; }, stopSled };
 }

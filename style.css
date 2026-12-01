@@ -70,6 +70,11 @@ kbd { font: 500 10.5px/1 var(--mono); padding: 3px 5px 2px; border-radius: 3px; 
 .prompt kbd { background: var(--red); color: #fff; border: 0; }
 .toast { position: absolute; left: 50%; top: calc(72px + var(--st)); transform: translate(-50%, -6px); padding: 9px 16px; border-radius: 6px; background: var(--bg); border: 1px solid var(--faint); box-shadow: var(--shadow); opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; max-width: 86vw; text-align: center; font-weight: 500; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
+.hist { position: absolute; left: calc(16px + var(--sl, 0px)); bottom: calc(150px + var(--sb, 0px)); width: min(360px, 80vw); padding: 14px 16px 15px; border-radius: 8px; background: var(--bg); border: 1px solid var(--faint); border-left: 3px solid #b31b1b; box-shadow: var(--shadow); opacity: 0; transform: translateY(8px); transition: opacity .35s, transform .35s; pointer-events: none; cursor: pointer; }
+.hist.on { opacity: 1; transform: none; pointer-events: auto; }
+.hist-k { display: block; font: 500 10.5px/1.2 'IBM Plex Mono', monospace; letter-spacing: .08em; text-transform: uppercase; color: #e0605a; }
+.hist-t { display: block; margin: 5px 0 6px; font: 600 19px/1.2 'Source Serif 4', Georgia, serif; }
+.hist-p { margin: 0; font-size: 13.5px; line-height: 1.5; opacity: .86; }
 .stick, .jump, .act { display: none; }
 body.touch .stick { display: block; position: absolute; left: calc(24px + var(--sl)); bottom: calc(190px + var(--sb)); width: 120px; height: 120px; border-radius: 50%; background: rgb(17 16 15 / .35); border: 1px solid rgb(245 241 234 / .3); touch-action: none; }
 .stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px; border-radius: 50%; background: rgb(245 241 234 / .7); }

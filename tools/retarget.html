@@ -1,0 +1,41 @@
+<!doctype html><script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/addons/":"../vendor/addons/"}}</script>
+<body style="margin:0"><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SU from 'three/addons/utils/SkeletonUtils.js';
+const L = new GLTFLoader(), ld = u => new Promise((r, j) => L.load(u, r, null, j));
+const [sol, rpm, mich] = await Promise.all(['Soldier', 'readyplayer.me', 'Michelle'].map(n => ld(`../data/people/${n}.glb`)));
+const skin = g => { let s; g.scene.traverse(o => { if (o.isSkinnedMesh && !s) s = o; }); return s; };
+const meshes = g => { const a = []; g.scene.traverse(o => { if (o.isMesh) a.push(o.name + ':' + o.material.name + ':' + (o.material.map ? 'tex' : 'col')); }); return a; };
+window.info = { rpm: meshes(rpm), mich: meshes(mich) };
+window.names = sol.animations.map(c => c.name + ' ' + c.duration.toFixed(2) + ' ' + c.blendMode);
+const walk = sol.animations.find(c => c.name === 'Walk');
+// Soldier's own Idle holds a rifle, so build a relaxed idle from the walk's passing pose (legs together).
+const tr = n => walk.tracks.find(t => t.name === 'mixamorig' + n + '.quaternion');
+const LL = tr('LeftUpLeg'), RR = tr('RightUpLeg'), qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+let best = 0, bd = 9;
+for (let i = 0; i < LL.times.length; i++) { const d = qa.fromArray(LL.values, i * 4).angleTo(qb.fromArray(RR.values, i * 4)); if (d < bd) { bd = d; best = i; } }
+const idle = new THREE.AnimationClip('Idle', 1, walk.tracks.filter(t => t.name.endsWith('.quaternion')).map(t => {
+  const n = t.getValueSize(), v = Array.from(t.values.slice(best * n, best * n + n));
+  return new THREE.QuaternionKeyframeTrack(t.name, [0, 1], [...v, ...v]); }));
+const clips = [idle, ...sol.animations.filter(c => c.name === 'Walk' || c.name === 'Run')];
+const out = {};
+{ const hq = g => g.scene.getObjectByName('mixamorigHips').quaternion.clone();
+  const C = hq(mich).multiply(hq(sol).invert()), q = new THREE.Quaternion();
+  out.mich = clips.map(c => { const k = c.clone(); k.tracks = k.tracks.filter(t => t.name.endsWith('.quaternion')).map(t => {
+    if (t.name.startsWith('mixamorigHips.')) for (let i = 0; i < t.values.length; i += 4) { q.fromArray(t.values, i).premultiply(C).toArray(t.values, i); }
+    return t; }); return THREE.AnimationClip.toJSON(k); }); }
+for (const [name, g, map] of [['rpm', rpm, b => 'mixamorig' + b.name]]) {
+  const t = skin(g), src = skin(sol);
+  out[name] = clips.map(c => { const k = SU.retargetClip(t, src, c, { hip: 'mixamorigHips', getBoneName: map, fps: 30 });
+    k.tracks = k.tracks.filter(tr => tr.name.endsWith('.quaternion')); k.name = c.name; return THREE.AnimationClip.toJSON(k); });
+  out[name].forEach(c => c.tracks.forEach(t => t.name = t.name.replace(/^\.bones\[(.+?)\]/, '$1')));
+}
+window.clipsJSON = JSON.stringify(out);
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(900, 600); document.body.appendChild(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color('#8fa7b8'); s.add(new THREE.HemisphereLight('#fff', '#556', 2)); const dl = new THREE.DirectionalLight('#fff', 2); dl.position.set(2, 4, 3); s.add(dl);
+const cam = new THREE.PerspectiveCamera(35, 1.5, 0.1, 50); cam.position.set(0, 1.5, 9); cam.lookAt(0, 0.9, 0);
+const which = +(new URLSearchParams(location.search).get('c') || 1);
+[[mich, 2.2, null], [rpm, -0.8, "rpm"], [mich, 0.8, "mich"]].forEach(([g, x, n]) => { const o = n ? g.scene : SU.clone(g.scene); o.position.x = x; s.add(o); if (!n) return; const m = new THREE.AnimationMixer(o); m.clipAction(THREE.AnimationClip.parse(out[n][which])).play(); m.update(0.37); });
+r.render(s, cam); window.done = 1;
+</script>

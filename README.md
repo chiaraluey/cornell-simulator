@@ -25,6 +25,8 @@ python3 tools/build_world.py
 python3 tools/build_ground.py   # ground.jpg and lamps.json, after build_world
 ```
 
+People models (`data/people/`) are the Ready Player Me and Michelle samples from the three.js examples; `tools/retarget.html` retargets the three.js Soldier walk and run clips onto them and writes `anims.json`.
+
 ## Deploy
 
 `.github/workflows/pages.yml` publishes the site to GitHub Pages on every push to `main`. Enable it once in Settings → Pages → Source: GitHub Actions.

@@ -149,13 +149,29 @@ const tintByMask = mat => {
   return mat;
 };
 
+// Cornell's historic core: gray Llenroc / Cayuga bluestone under dark slate roofs.
+const HIST = new Set(['Morrill Hall', 'White Hall', 'McGraw Hall', 'Uris Library', 'Lincoln Hall', 'Franklin Hall', 'Tjaden Hall', 'Stimson Hall', 'Sage Hall',
+  'Sage Chapel', 'Barnes Hall', 'Willard Straight Hall', 'Risley Hall', 'Balch Hall', 'Anabel Taylor Hall', 'Myron Taylor Hall', 'Boardman Hall', 'Cascadilla Hall',
+  'Lyon Hall', 'McFaddin Hall', 'Boldt Hall', 'Boldt Tower', 'Baker Tower', 'Founders Hall', 'North Baker Hall', 'South Baker Hall', 'Sheldon Court', 'Llenroc', 'A.D. White House']);
 const PAL = {
-  stone: ['#b9ab94', '#a89a83', '#c3b9a8', '#9d917f', '#b4a58c', '#c9c1b2', '#8f8679'],
+  hist: ['#aaa597', '#b3ad9f', '#a19c90', '#bab3a4', '#9b968b'],
+  stone: ['#b3aa99', '#a39c8e', '#bdb6a8', '#979084', '#aea594', '#c2bcae', '#8c867c'],
   brick: ['#8e4a3a', '#9c5a45', '#7f4335'],
   modern: ['#c9c9c4', '#a7aaa8', '#d8d4cc', '#8d9396'],
   house: ['#e7e2d6', '#d9d2c1', '#c8cfd4', '#b9c4b5', '#e3d4bd', '#a9b3bd', '#d6c3a6', '#f1eee6', '#8d5b4c'],
 };
 const hash = n => { const s = Math.sin(n * 12.9898) * 43758.5453; return s - Math.floor(s); };
+
+// Give a flat OSM footprint a slate ridge roof along its long axis (same format as OSM gables: [cx, cz, ux, uz, halfWidth, eave]).
+function addRidge(b) {
+  const xs = [], zs = []; for (let i = 0; i < b.r.length; i += 2) { xs.push(b.r[i]); zs.push(b.r[i + 1]); }
+  const n = xs.length, cx = xs.reduce((a, v) => a + v) / n, cz = zs.reduce((a, v) => a + v) / n;
+  let sxx = 0, szz = 0, sxz = 0; for (let i = 0; i < n; i++) { const dx = xs[i] - cx, dz = zs[i] - cz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
+  const ang = 0.5 * Math.atan2(2 * sxz, sxx - szz), ux = Math.cos(ang), uz = Math.sin(ang);
+  let hw = 0; for (let i = 0; i < n; i++) hw = Math.max(hw, Math.abs((xs[i] - cx) * -uz + (zs[i] - cz) * ux));
+  if (hw < 3 || hw > 30) return;
+  b.g = [cx, cz, ux, uz, hw, b.t]; b.t += Math.min(hw * 0.7, 9);
+}
 
 function clipHalf(ring, f, sign) {
   const out = [];
@@ -199,6 +215,8 @@ export function buildWorld(scene, data, opts) {
   const UVx = x => (x - ix0) / (ix1 - ix0), UVz = z => 1 - (z - iz0) / (iz1 - iz0);
   const skipNames = new Set(['McGraw Tower']);
   for (const b of world.buildings) {
+    const hist = HIST.has(b.n);
+    if (hist && !b.g && b.r.length >= 8) addRidge(b);
     let ring = []; for (let i = 0; i < b.r.length; i += 2) ring.push([b.r[i], b.r[i + 1]]);
     let area = 0; for (let i = 0; i < ring.length; i++) { const a = ring[i], c = ring[(i + 1) % ring.length]; area += a[0] * c[1] - c[0] * a[1]; }
     if (area < 0) ring.reverse(); // CCW in x/z (x right, z down) => outward normals computed below
@@ -224,12 +242,13 @@ export function buildWorld(scene, data, opts) {
     rec.hAt = hAt;
     const h = hash(b.id % 100000);
     let pal = PAL.stone;
-    if (rec.kind === 1) pal = PAL.house; else if (rec.kind === 3) pal = ['#dfe8e6']; else if (b.t - b.b > 30 && h > 0.5) pal = PAL.modern; else if (h < 0.12) pal = PAL.brick; else if (h > 0.8) pal = PAL.modern;
-    col.set(pal[Math.floor(hash(b.id * 7 % 10007) * pal.length)]).convertSRGBToLinear().multiplyScalar(1.3);
+    if (hist) pal = PAL.hist; else if (rec.kind === 1) pal = PAL.house; else if (rec.kind === 3) pal = ['#dfe8e6']; else if (b.t - b.b > 30 && h > 0.5) pal = PAL.modern; else if (h < 0.12) pal = PAL.brick; else if (h > 0.8) pal = PAL.modern;
+    col.set(pal[Math.floor(hash(b.id * 7 % 10007) * pal.length)]).convertSRGBToLinear().multiplyScalar(hist ? 1.75 : 1.3);
     const st = rec.kind === 1 ? 3 : pal === PAL.brick ? 1 : pal === PAL.modern ? 2 : rec.kind === 3 ? 2 : 0, A = WA[st];
     const flatTop = !b.g && rec.kind !== 1;
     const h2 = hash(b.id * 3 % 9973);
-    if (b.g) rcol.set(rec.kind === 1 ? ['#5b5f66', '#6e5a4e', '#4a4f57', '#7a3f33', '#3f4247'][Math.floor(h2 * 5)] : ['#4f5358', '#5d6268', '#58504a', '#4d6a5e'][Math.floor(h2 * 4)]);
+    if (hist) rcol.set(['#41454c', '#4a4e55', '#3b3f45'][Math.floor(h2 * 3)]);
+    else if (b.g) rcol.set(rec.kind === 1 ? ['#5b5f66', '#6e5a4e', '#4a4f57', '#7a3f33', '#3f4247'][Math.floor(h2 * 5)] : ['#4f5358', '#5d6268', '#58504a', '#4d6a5e'][Math.floor(h2 * 4)]);
     else rcol.set(['#8d8f91', '#9a9b98', '#7b7e82', '#a5a29b', '#6f7378'][Math.floor(h2 * 5)]);
     rcol.convertSRGBToLinear();
     const corn = col.clone().multiplyScalar(1.08);
