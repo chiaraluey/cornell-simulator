@@ -48,7 +48,7 @@ export class Audio {
   thunder() {
     if (!this.ctx || !this.on) return;
     const c = this.ctx, t = c.currentTime + 0.6 + Math.random() * 2, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = this.noise; f.type = 'lowpass'; f.frequency.value = 160 + Math.random() * 120;
+    s.buffer = this.noise; s.loop = true; f.type = 'lowpass'; f.frequency.value = 160 + Math.random() * 120;
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1.4, t + 0.08); g.gain.exponentialRampToValueAtTime(0.001, t + 4 + Math.random() * 2);
     s.connect(f); f.connect(g); g.connect(this.master); s.start(t); s.stop(t + 6.5);
   }
