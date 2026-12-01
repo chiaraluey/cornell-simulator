@@ -101,7 +101,10 @@ function placeNPC(n) {
 function syncNPCs() {
   const want = settings.npc ? (settings.q === 'high' ? 34 : 14) : 0;
   while (npcs.length < want) { const root = makePerson(randomLook(), { logo: false }); root.traverse(o => o.castShadow = false); scene.add(root); const n = { root }; placeNPC(n); npcs.push(n); }
-  while (npcs.length > want) scene.remove(npcs.pop().root);
+  while (npcs.length > want) {
+    const r = npcs.pop().root; scene.remove(r);
+    r.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); } });
+  }
 }
 syncNPCs();
 function tickNPCs(dt) {
