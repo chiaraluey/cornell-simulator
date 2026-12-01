@@ -137,7 +137,7 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
   function prompt() {
     if (sled) return ['Stand up', stopSled];
     const ground = P.mode !== 'fly' && P.grounded;
-    if (mid && ground && statues.some(s => dist({ x: s.home[0], z: s.home[1] }) < 7)) return ['Wait for midnight on the Arts Quad', () => { setTime(1438); toast('Legend says the statues walk the painted footprints at midnight to shake hands'); }];
+    if (mid && ground && statues.some(s => dist({ x: s.home[0], z: s.home[1] }) < 7)) return ['Wait for midnight on the Arts Quad', () => { setTime(0); toast('Legend says the statues walk the painted footprints at midnight to shake hands'); }];
     if (LS && ground && P.mode === 'walk' && dist(LS) < 60) return ['Grab a dining-hall tray and sled down Libe Slope', startSled];
     if (S && ground && dist(S) < Math.hypot(S.b.maxx - S.b.minx, S.b.maxz - S.b.minz) / 2 + 8) return ['Get a cone of Bear Tracks at the Cornell Dairy Bar', () => { cone.visible = true; coneT = 180; toast('Bear Tracks from the Cornell Dairy Bar'); check('dairy'); }];
     return null;
