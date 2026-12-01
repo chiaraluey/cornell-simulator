@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { loadWorld, buildWorld, snowUniform } from './world.js';
 import { makeSky, ithacaParts, ithacaDate } from './sky.js';
 import { makeHistory } from './history.js';
-import { makePerson, setLook, animatePerson, LOOK_OPTS, randomLook, finishPeople } from './character.js';
+import { makePerson, setLook, animatePerson, LOOK_OPTS, randomLook, finishPeople, dropPerson } from './character.js';
 import { makeTower } from './tower.js';
 import { Audio } from './audio.js';
 import { makeCornell } from './cornell.js';
@@ -124,7 +124,7 @@ function syncNPCs() {
   const want = settings.npc ? (settings.q === 'high' ? 34 : 14) : 0;
   while (npcs.length < want) { const root = makePerson(randomLook(), { logo: false }); root.traverse(o => o.castShadow = false); scene.add(root); const n = { root }; placeNPC(n); npcs.push(n); }
   while (npcs.length > want) {
-    const gone = npcs.pop(); S?.release(gone); const r = gone.root; scene.remove(r);
+    const gone = npcs.pop(); S?.release(gone); const r = gone.root; scene.remove(r); dropPerson(r);
     r.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); } });
   }
 }

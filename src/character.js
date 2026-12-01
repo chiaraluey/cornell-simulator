@@ -84,6 +84,12 @@ export const peopleReady = (async () => {
   for (const p of crowd) rig(p);
 })().catch(e => console.warn('people models unavailable', e));
 
+// Forget a person removed from the scene so its model and animation state can be freed.
+export function dropPerson(p) {
+  const i = crowd.indexOf(p); if (i >= 0) crowd.splice(i, 1);
+  const r = p.userData.rig; if (r) { r.mixer.stopAllAction(); r.mixer.uncacheRoot(r.m); }
+}
+
 const WHITE = new THREE.Color('#ffffff');
 function rig(p) {
   const u = p.userData, M = MODELS[u.model], R = RIG[u.model];
