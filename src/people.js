@@ -116,7 +116,7 @@ export function makePeople({ scene, camera, P, npcs, PLACES, toast, wx, C, playe
       ['High five', () => { n.root.userData.waveT = 1; player.userData.waveT = 1; line(pick(['Up top!', 'Nice!', 'Go Big Red!'])); }],
       ['Bye', close],
     ];
-    if (wx.snowGround) opts.splice(3, 0, ['Snowball fight?', () => { const m = n; close(); say(m.root, 'Oh, it is ON.'); m.fight = 4; m.fightT = 0.6; }]);
+    if (wx.snowGround) opts.splice(3, 0, ['Snowball fight?', () => { const m = n; close(); C.check('fight'); say(m.root, 'Oh, it is ON.'); m.fight = 4; m.fightT = 0.6; }]);
     ui.opts.innerHTML = opts.map(([t], i) => `<button data-i="${i}"><kbd>${i + 1}</kbd>${t}</button>`).join('');
     ui.box.hidden = false;
   }
