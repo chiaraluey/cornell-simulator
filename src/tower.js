@@ -74,7 +74,7 @@ export function makeTower(scene, rec, W) {
   return {
     x: cx, z: cz, r: s / 2, faceYaw: -ang, baseY: base, topY: base + H, floorY, group: g,
     enter(P) { prev = P.pos.clone(); P.pos.set(cx, floorY, cz); },
-    leave(P) { if (!prev) return; const [x, z] = toWorld(0, s / 2 + 3); P.pos.set(x, W.groundAt(x, z), z); prev = null; },
+    leave(P, inPlace = false) { if (!prev) return; prev = null; if (inPlace) return; const [x, z] = toWorld(0, s / 2 + 3); P.pos.set(x, W.groundAt(x, z), z); },
     clamp(p) { let [lx, lz] = toLocal(p); lx = Math.max(-half, Math.min(half, lx)); lz = Math.max(-half, Math.min(half, lz)); const [x, z] = toWorld(lx, lz); p.x = x; p.z = z; },
     atKeys(p) { const [lx, lz] = toLocal(p); return Math.hypot(lx, lz) < half * 0.5; },
     playing: () => performance.now() < endAt,
