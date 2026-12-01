@@ -103,9 +103,9 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
   const tray = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.04, 0.75), new THREE.MeshStandardMaterial({ color: '#8a1b1b', roughness: 0.5 }));
   tray.position.y = 0.02; tray.visible = false; player.add(tray);
   let sled = null;
-  const startSled = () => {
+  const startSled = (libe = false) => {
     if (!wx.snowGround) { setSnow(true); toast('Fresh snow on Libe Slope. Grab a tray!'); }
-    sled = { vx: -Math.sin(P.yaw) * 2, vz: -Math.cos(P.yaw) * 2, t: 0, run: 0, libe: dist(LS) < 70 }; tray.visible = true;
+    sled = { vx: -Math.sin(P.yaw) * 2, vz: -Math.cos(P.yaw) * 2, t: 0, run: 0, libe }; tray.visible = true;
   };
   const slope = () => { const x = P.pos.x, z = P.pos.z, e = 2, T = W.terrain; return Math.hypot(T.at(x + e, z) - T.at(x - e, z), T.at(x, z + e) - T.at(x, z - e)) / (2 * e); };
   const stopSled = () => { sled = null; tray.visible = false; P.speed = 0; };
@@ -190,10 +190,10 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
     if (sled) return ['Stand up', stopSled];
     const ground = P.mode !== 'fly' && P.grounded;
     if (mid && ground && statues.some(s => dist({ x: s.home[0], z: s.home[1] }) < 7)) return ['Wait for midnight on the Arts Quad', () => { setTime(0); toast('Legend says the statues walk the painted footprints at midnight to shake hands'); }];
-    if (LS && ground && P.mode === 'walk' && dist(LS) < 60) return ['Grab a dining-hall tray and sled down Libe Slope', startSled];
+    if (LS && ground && P.mode === 'walk' && dist(LS) < 60) return ['Grab a dining-hall tray and sled down Libe Slope', () => startSled(true)];
     if (TD && ground && dist(TD.root.position) < 4) return ['High-five Touchdown', () => { TD.wave = 2; toast('Touchdown, the Big Red bear, gives you a high five'); check('touchdown'); }];
     if (S && ground && dist(S) < Math.hypot(S.b.maxx - S.b.minx, S.b.maxz - S.b.minz) / 2 + 8) return ['Get a cone of Bear Tracks at the Cornell Dairy Bar', () => { cone.visible = true; coneT = 180; toast('Bear Tracks from the Cornell Dairy Bar'); check('dairy'); }];
-    if (wx.snowGround && ground && P.mode === 'walk' && !P.onTower && slope() > 0.09) return ['Sled down this hill', startSled];
+    if (wx.snowGround && ground && P.mode === 'walk' && !P.onTower && slope() > 0.09) return ['Sled down this hill', () => startSled(false)];
     return null;
   }
   return { get concert() { return concertT > 0; }, update, prompt, check, stepSled, throwBall, get sledding() { return !!sled; }, stopSled };
