@@ -136,7 +136,13 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
     const bx = (w, h, d, m, x, y, z) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z); me.castShadow = true; root.userData.body.add(me); };
     bx(0.09, 0.09, 0.05, fur, -0.1, 1.8, 0.02); bx(0.09, 0.09, 0.05, fur, 0.1, 1.8, 0.02); bx(0.13, 0.09, 0.08, tan, 0, 1.57, -0.15); bx(0.05, 0.03, 0.02, fur, 0, 1.6, -0.195);
     root.scale.setScalar(1.25); scene.add(root);
-    TD = { root, a: 0, wave: 0, cx: HP.x + 14, cz: HP.z + 6 };
+    let cx = HP.x, cz = HP.z;
+    find: for (let d = 0; d < 80; d += 4) for (let k = 0; k < 12; k++) {
+      const x0 = HP.x + Math.cos(k / 12 * Math.PI * 2) * d, z0 = HP.z + Math.sin(k / 12 * Math.PI * 2) * d;
+      let ok = true; for (let j = 0; j < 24 && ok; j++) ok = !W.buildingAt(x0 + Math.cos(j / 24 * Math.PI * 2) * 9, z0 + Math.sin(j / 24 * Math.PI * 2) * 9);
+      if (ok) { cx = x0; cz = z0; break find; }
+    }
+    TD = { root, a: 0, wave: 0, cx, cz };
   }
   function tickTD(dt) {
     if (!TD) return;
