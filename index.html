@@ -43,6 +43,7 @@
     <button class="ib" id="locBtn" title="Show my location"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg></button>
     <button class="ib" id="timeBtn" title="Time and weather (T)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg></button>
     <button class="ib" id="lookBtn" title="Character"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-4 3.6-6 7-6s6.2 2 7 6"/></svg></button>
+    <button class="ib" id="bucketBtn" title="Cornell bucket list (B)"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
     <button class="ib" id="setBtn" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
   </div>
   <div class="clock" id="clock"></div>
@@ -52,7 +53,7 @@
     <button data-m="fly"><kbd>3</kbd>Fly</button>
   </div>
   <canvas class="minimap" id="minimap" width="360" height="360" title="Map (M)"></canvas>
-  <div class="keys" id="keys"><kbd>WASD</kbd> move <kbd>Shift</kbd> run <kbd>Space</kbd> jump <kbd>drag</kbd> look <kbd>/</kbd> search <kbd>M</kbd> map</div>
+  <div class="keys" id="keys"><kbd>WASD</kbd> move <kbd>Shift</kbd> run <kbd>Space</kbd> jump <kbd>drag</kbd> look <kbd>/</kbd> search <kbd>M</kbd> map <kbd>B</kbd> bucket list</div>
   <div class="prompt" id="prompt" hidden><kbd>E</kbd><span id="promptText"></span></div>
   <div class="toast" id="toast"></div>
   <div class="stick" id="stick"><i></i></div>
@@ -65,13 +66,18 @@
   <ul id="results"></ul>
 </div>
 
+<div class="panel side" id="bucketPanel" hidden>
+  <h3>Cornell bucket list <span id="bucketCount" class="muted"></span></h3>
+  <ul class="bucket" id="bucketList"></ul>
+</div>
+
 <div class="panel side" id="timePanel" hidden>
   <h3>Time and weather</h3>
   <label class="row"><input type="checkbox" id="realTime" checked> Follow real Ithaca time</label>
   <input type="range" id="tod" min="0" max="1440" step="1">
   <div class="row between"><span id="todLabel"></span><span class="days"><button id="dPrev" title="Previous day">‹</button><span id="dateLabel"></span><button id="dNext" title="Next day">›</button></span></div>
   <label class="row"><input type="checkbox" id="realWx" checked> Real Ithaca weather <span id="wxLabel" class="muted"></span></label>
-  <div class="seg" id="wxSeg"><button data-w="clear">Clear</button><button data-w="cloudy">Cloudy</button><button data-w="rain">Rain</button><button data-w="snow">Snow</button></div>
+  <div class="seg" id="wxSeg"><button data-w="clear">Clear</button><button data-w="cloudy">Cloudy</button><button data-w="rain">Rain</button><button data-w="snow">Snow</button><button data-w="storm">Storm</button></div>
   <label class="row"><input type="checkbox" id="snowGround"> Snow on the ground</label>
 </div>
 

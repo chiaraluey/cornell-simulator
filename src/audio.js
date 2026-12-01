@@ -18,6 +18,7 @@ export class Audio {
     const d = c.createDelay(1); d.delayTime.value = 0.23; const fb = c.createGain(); fb.gain.value = 0.32; const lp = c.createBiquadFilter(); lp.frequency.value = 2400;
     this.bus = c.createGain(); this.bus.connect(this.master); this.bus.connect(d); d.connect(lp); lp.connect(fb); fb.connect(d); lp.connect(this.master);
     const buf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), a = buf.getChannelData(0); for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1;
+    this.noise = buf;
     const mk = (type, f, q) => { const s = c.createBufferSource(); s.buffer = buf; s.loop = true; const bf = c.createBiquadFilter(); bf.type = type; bf.frequency.value = f; bf.Q.value = q; const gg = c.createGain(); gg.gain.value = 0; s.connect(bf); bf.connect(gg); gg.connect(this.master); s.start(); return gg; };
     this.rain = mk('bandpass', 2200, 0.4); this.wind = mk('lowpass', 500, 0.7);
     if (this.wxKind) this.weather(this.wxKind);
@@ -31,11 +32,11 @@ export class Audio {
       o.connect(gg); gg.connect(this.bus); o.start(t); o.stop(t + dec * 1.5);
     }
   }
-  chimes(on) {
+  chimes(on, gain = 0.2) {
     let total = 0; for (const [, d] of ALMA) total += d * 0.46;
     if (!this.ctx || !on) return total;
     this.ctx.resume(); let t = this.ctx.currentTime + 0.1;
-    for (const [n, d] of ALMA) { if (n) this.bell(midi(n - 2), t, 0.2); t += d * 0.46; }
+    for (const [n, d] of ALMA) { if (n) this.bell(midi(n - 2), t, gain); t += d * 0.46; }
     return total;
   }
   strike(n, dist) {
@@ -43,6 +44,13 @@ export class Audio {
     const g = 0.35 / (1 + dist / 180); if (g < 0.02) return; let t = this.ctx.currentTime + 0.1;
     for (let i = 0; i < n; i++) { this.bell(midi(46), t, g); t += 2.2; }
   }
-  weather(k) { this.wxKind = k; if (!this.ctx) return; this.rain.gain.setTargetAtTime(k === 'rain' ? 0.12 : 0, this.ctx.currentTime, 0.8); }
+  weather(k) { this.wxKind = k; if (!this.ctx) return; this.rain.gain.setTargetAtTime(k === 'rain' ? 0.12 : k === 'storm' ? 0.2 : 0, this.ctx.currentTime, 0.8); }
+  thunder() {
+    if (!this.ctx || !this.on) return;
+    const c = this.ctx, t = c.currentTime + 0.6 + Math.random() * 2, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noise; f.type = 'lowpass'; f.frequency.value = 160 + Math.random() * 120;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1.4, t + 0.08); g.gain.exponentialRampToValueAtTime(0.001, t + 4 + Math.random() * 2);
+    s.connect(f); f.connect(g); g.connect(this.master); s.start(t); s.stop(t + 6.5);
+  }
   update(fly) { if (this.wind) this.wind.gain.setTargetAtTime(Math.min(0.25, fly / 400), this.ctx.currentTime, 0.3); }
 }

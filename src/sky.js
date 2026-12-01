@@ -46,12 +46,38 @@ export function makeSky(scene, renderer) {
   const envScene = new THREE.Scene(); const envSky = new Sky(); envSky.scale.setScalar(1000); envScene.add(envSky);
   let envRT = null, lastEnvAlt = 99, lastWx = '';
 
-  // precipitation
-  const PN = 6000, pg = new THREE.BufferGeometry(), pp = new Float32Array(PN * 3);
-  for (let i = 0; i < PN; i++) { pp[i * 3] = (Math.random() - 0.5) * 80; pp[i * 3 + 1] = Math.random() * 40; pp[i * 3 + 2] = (Math.random() - 0.5) * 80; }
-  pg.setAttribute('position', new THREE.BufferAttribute(pp, 3));
-  const pmat = new THREE.PointsMaterial({ color: '#fff', size: 0.12, transparent: true, opacity: 0.85, depthWrite: false });
-  const precip = new THREE.Points(pg, pmat); precip.frustumCulled = false; precip.visible = false; scene.add(precip);
+  // clouds: procedural fbm on a camera-centred dome
+  const cu = { cover: { value: 0.3 }, dark: { value: 0 }, t: { value: 0 }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, lit: { value: new THREE.Color(1, 1, 1) }, shade: { value: new THREE.Color(0.6, 0.65, 0.72) } };
+  const clouds = new THREE.Mesh(new THREE.SphereGeometry(9000, 48, 24), new THREE.ShaderMaterial({
+    uniforms: cu, side: THREE.BackSide, transparent: true, depthWrite: false, fog: false,
+    vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform float cover, dark, t; uniform vec3 sunDir, lit, shade; varying vec3 vD;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+      float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * n(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+      void main(){
+        if (vD.y < 0.0) discard;
+        vec2 uv = vD.xz / (vD.y + 0.12) * 1.6 + vec2(t * 0.012, t * 0.004);
+        float d = fbm(uv), c = smoothstep(1.0 - cover, 1.0 - cover + 0.28, d + 0.1);
+        float thick = smoothstep(0.0, 0.5, d + cover - 0.6);
+        vec3 col = mix(lit, shade, clamp(thick * 0.8 + dark, 0.0, 1.0));
+        col += lit * pow(max(dot(vD, sunDir), 0.0), 12.0) * 0.35 * (1.0 - thick);
+        gl_FragColor = vec4(col, c * smoothstep(0.0, 0.12, vD.y) * 0.96);
+      }`,
+  }));
+  clouds.renderOrder = -1; clouds.frustumCulled = false; scene.add(clouds);
+
+  // precipitation: rain streaks and snowflakes in a box that follows the camera
+  const PN = 7000, BX = 70, BY = 40, drops = new Float32Array(PN * 3);
+  for (let i = 0; i < PN; i++) { drops[i * 3] = (Math.random() - 0.5) * BX; drops[i * 3 + 1] = Math.random() * BY; drops[i * 3 + 2] = (Math.random() - 0.5) * BX; }
+  const rg = new THREE.BufferGeometry(), rp = new Float32Array(PN * 6); rg.setAttribute('position', new THREE.BufferAttribute(rp, 3));
+  const rain = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: '#c3ced9', transparent: true, opacity: 0.42, depthWrite: false }));
+  const sg2 = new THREE.BufferGeometry(); sg2.setAttribute('position', new THREE.BufferAttribute(drops, 3));
+  const fc2 = document.createElement('canvas'); fc2.width = fc2.height = 32; const fx = fc2.getContext('2d'), gr = fx.createRadialGradient(16, 16, 0, 16, 16, 16);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); fx.fillStyle = gr; fx.fillRect(0, 0, 32, 32);
+  const snow = new THREE.Points(sg2, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(fc2), size: 0.2, transparent: true, opacity: 0.9, depthWrite: false }));
+  const precip = new THREE.Group(); precip.add(rain, snow); precip.frustumCulled = false; rain.frustumCulled = snow.frustumCulled = false; precip.visible = false; scene.add(precip);
+  let flashT = 0, nextFlash = 6; const flashCbs = [];
 
   const state = { night: 0, alt: 0 };
   const sunDir = new THREE.Vector3();
@@ -61,7 +87,10 @@ export function makeSky(scene, renderer) {
     state.alt = alt;
     sunDir.set(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt));
     u.sunPosition.value.copy(sunDir);
-    const cloudy = wx === 'cloudy' || wx === 'rain' || wx === 'snow';
+    const cloudy = wx === 'cloudy' || wx === 'rain' || wx === 'snow' || wx === 'storm', storm = wx === 'storm';
+    cu.cover.value += ((wx === 'clear' ? 0.32 : wx === 'cloudy' ? 0.72 : 0.97) - cu.cover.value) * 0.02;
+    cu.dark.value += ((storm ? 0.75 : wx === 'rain' ? 0.5 : wx === 'snow' ? 0.3 : wx === 'cloudy' ? 0.15 : 0) - cu.dark.value) * 0.02;
+    cu.t.value = performance.now() / 1000 * (storm ? 3 : 1); cu.sunDir.value.copy(sunDir); clouds.position.copy(focus);
     u.turbidity.value = cloudy ? 14 : 6; u.rayleigh.value = cloudy ? 3.2 : 1.6;
     const day = THREE.MathUtils.smoothstep(alt, -0.1, 0.12);
     const golden = 1 - THREE.MathUtils.smoothstep(alt, 0.02, 0.35);
@@ -73,14 +102,21 @@ export function makeSky(scene, renderer) {
     hemi.intensity = (cloudy ? 1.0 : 0.6) * day + 0.18 * state.night;
     hemi.color.set('#bcd4ff').lerp(new THREE.Color('#5a6f9a'), state.night);
     renderer.toneMappingExposure = 0.55 + 0.33 * day;
+    const nightC = new THREE.Color('#1a2130'), duskC = new THREE.Color('#ffc59a');
+    cu.lit.value.set('#ffffff').lerp(duskC, golden * day * 0.8).lerp(nightC, state.night);
+    cu.shade.value.set('#8f99a6').lerp(new THREE.Color('#b08a7c'), golden * day * 0.5).lerp(new THREE.Color('#0b0f17'), state.night);
+    if (storm && (nextFlash -= 1 / 60) < 0) { nextFlash = 4 + Math.random() * 9; flashT = 0.35; flashCbs.forEach(f => f()); }
+    const fl = flashT > 0 ? (Math.sin(flashT * 60) > 0 ? 1 : 0.3) * flashT / 0.35 : 0; flashT = Math.max(0, flashT - 1 / 60);
+    hemi.intensity += fl * 3; cu.lit.value.lerp(new THREE.Color('#e8eeff'), fl);
     stars.material.opacity = state.night * (cloudy ? 0.1 : 0.9);
     const fc = fogDay.clone().lerp(fogDusk, golden * day * 0.7).lerp(fogNight, state.night);
     if (cloudy) fc.lerp(fogGrey.clone().multiplyScalar(0.25 + 0.75 * day), 0.6);
     scene.fog.color.copy(fc);
-    scene.fog.near = wx === 'snow' || wx === 'rain' ? 120 : 600; scene.fog.far = wx === 'snow' ? 1800 : wx === 'rain' ? 3000 : cloudy ? 6000 : 11000;
+    const wet = wx === 'rain' || storm;
+    scene.fog.near = wx === 'snow' || wet ? 60 : 600; scene.fog.far = wx === 'snow' ? 1100 : storm ? 1500 : wet ? 2200 : cloudy ? 6000 : 11000;
     scene.background = null;
-    precip.visible = wx === 'rain' || wx === 'snow';
-    pmat.size = wx === 'snow' ? 0.14 : 0.05; pmat.opacity = wx === 'snow' ? 0.9 : 0.55;
+    precip.visible = wet || wx === 'snow'; rain.visible = wet; snow.visible = wx === 'snow';
+    rain.material.color.set(state.night > 0.5 ? '#5d6878' : '#c3ced9');
     precip.userData.kind = wx;
     if (Math.abs(alt - lastEnvAlt) > 0.04 || wx !== lastWx) {
       lastEnvAlt = alt; lastWx = wx;
@@ -92,13 +128,20 @@ export function makeSky(scene, renderer) {
   }
   function tickPrecip(dt, cam) {
     if (!precip.visible) return;
-    precip.position.set(cam.x, cam.y - 15, cam.z);
-    const snow = precip.userData.kind === 'snow', vy = snow ? 1.6 : 14, a = pg.attributes.position.array, t = performance.now() / 1000;
+    precip.position.set(cam.x, cam.y - 16, cam.z);
+    const isSnow = precip.userData.kind === 'snow', storm = precip.userData.kind === 'storm', vy = isSnow ? 1.4 : storm ? 22 : 16, wind = storm ? 5 : 1.5, t = performance.now() / 1000, a = drops;
     for (let i = 0; i < PN; i++) {
-      a[i * 3 + 1] -= vy * dt; if (snow) a[i * 3] += Math.sin(t + i) * 0.3 * dt;
-      if (a[i * 3 + 1] < 0) a[i * 3 + 1] += 40;
+      const o = i * 3; a[o + 1] -= vy * dt;
+      if (isSnow) { a[o] += Math.sin(t * 0.8 + i) * 0.5 * dt; a[o + 2] += Math.cos(t * 0.6 + i * 1.3) * 0.4 * dt; } else a[o] += wind * dt;
+      if (a[o + 1] < 0) { a[o + 1] += BY; a[o] = (Math.random() - 0.5) * BX; a[o + 2] = (Math.random() - 0.5) * BX; }
+      if (a[o] > BX / 2) a[o] -= BX;
     }
-    pg.attributes.position.needsUpdate = true;
+    if (isSnow) sg2.attributes.position.needsUpdate = true;
+    else {
+      const L = storm ? 1.3 : 0.9, sx = wind / vy * L;
+      for (let i = 0; i < PN; i++) { const o = i * 3, q = i * 6; rp[q] = a[o]; rp[q + 1] = a[o + 1]; rp[q + 2] = a[o + 2]; rp[q + 3] = a[o] - sx; rp[q + 4] = a[o + 1] + L; rp[q + 5] = a[o + 2]; }
+      rg.attributes.position.needsUpdate = true;
+    }
   }
-  return { update, tickPrecip, state, sun };
+  return { update, tickPrecip, state, sun, onFlash: f => flashCbs.push(f) };
 }

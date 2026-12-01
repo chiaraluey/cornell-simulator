@@ -346,23 +346,49 @@ export function buildWorld(scene, data, opts) {
   };
   const buildingAt = (x, z) => { for (const i of near(x, z)) { const b = blds[i]; if (x >= b.minx && x <= b.maxx && z >= b.minz && z <= b.maxz && inside(b.ring, x, z)) return b; } return null; };
 
-  const trees = buildTrees(scene, data.trees, terrain, opts);
+  const trees = buildTrees(scene, data.trees, terrain, opts, buildingAt);
   return { terrain, outerG, blds, groundAt, collide, buildingAt, near, walls, roofs, wallMat, terrMat, waterMat, lake, ponds, trees, extraSurfaces, bounds: world.inner, world };
 }
 
-function buildTrees(scene, bytes, terrain, opts) {
+// Soft, lumpy crowns: clustered noisy puffs with outward normals and darker undersides.
+function crownGeometry() {
+  const puffs = [[0, 0, 0, .78], [.48, .12, .22, .55], [-.44, .08, -.26, .56], [.06, .46, -.08, .52], [-.12, -.3, .38, .46], [.22, -.22, -.42, .44], [-.38, .34, .3, .4]];
+  const parts = puffs.map(([x, y, z, r], k) => {
+    const g = new THREE.IcosahedronGeometry(r, 1), p = g.attributes.position, nrm = g.attributes.normal, col = new Float32Array(p.count * 3), v = new THREE.Vector3(), n = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i); const d = 1 + 0.16 * Math.sin(v.x * 9 + k) * Math.sin(v.y * 7 + 2 * k) * Math.sin(v.z * 8 - k);
+      v.multiplyScalar(d).add(n.set(x, y, z)); p.setXYZ(i, v.x, v.y, v.z);
+      n.copy(v).multiplyScalar(0.6).add(new THREE.Vector3().fromBufferAttribute(p, i).sub(n.set(x, y, z)).normalize()).normalize(); nrm.setXYZ(i, n.x, n.y, n.z);
+      const sh = 0.5 + 0.5 * THREE.MathUtils.smoothstep(v.y, -0.9, 0.8), j = 0.92 + 0.16 * Math.abs(Math.sin(v.x * 23 + v.z * 17));
+      col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = sh * j;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
+  });
+  return mergeGeometries(parts);
+}
+function coniferGeometry() {
+  const parts = [0, 1, 2, 3].map(i => {
+    const r = 1 - i * 0.22, g = new THREE.ConeGeometry(r, 0.46 - i * 0.04, 9, 1, false).toNonIndexed(); g.translate(0, 0.23 + i * 0.21, 0);
+    const p = g.attributes.position, col = new Float32Array(p.count * 3);
+    for (let k = 0; k < p.count; k++) { const yy = p.getY(k) - (i * 0.21); col[k * 3] = col[k * 3 + 1] = col[k * 3 + 2] = 0.55 + 0.45 * Math.min(1, yy / 0.46) + (i * 0.04); }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
+  });
+  return mergeGeometries(parts);
+}
+function buildTrees(scene, bytes, terrain, opts, buildingAt) {
   const n = Math.floor(bytes.length / 9), dv = new DataView(bytes.buffer, bytes.byteOffset);
   const CH = 260, chunks = new Map();
   for (let i = 0; i < n; i++) {
     const o = i * 9;
     const t = { x: dv.getInt16(o, true) / 4, z: dv.getInt16(o + 2, true) / 4, h: bytes[o + 4] / 4, r: bytes[o + 5] / 10, c: [bytes[o + 6], bytes[o + 7], bytes[o + 8] & 0xfe], con: bytes[o + 8] & 1 };
+    if (buildingAt && buildingAt(t.x, t.z)) continue;
     const k = Math.floor(t.x / CH) + ',' + Math.floor(t.z / CH);
     if (!chunks.has(k)) chunks.set(k, []); chunks.get(k).push(t);
   }
-  const crownGeo = new THREE.IcosahedronGeometry(1, 1);
-  const coneGeo = new THREE.ConeGeometry(1, 1, 7); coneGeo.translate(0, 0.5, 0);
+  const crownGeo = crownGeometry();
+  const coneGeo = coniferGeometry();
   const trunkGeo = new THREE.CylinderGeometry(0.7, 1, 1, 5, 1, true); trunkGeo.translate(0, 0.5, 0);
-  const leafMat = addSnow(new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true, envMapIntensity: 0.4 }), false);
+  const leafMat = addSnow(new THREE.MeshStandardMaterial({ roughness: 0.92, vertexColors: true, envMapIntensity: 0.5 }), false);
   const trunkMat = new THREE.MeshStandardMaterial({ color: '#4a3b2f', roughness: 1 });
   const group = new THREE.Group(); scene.add(group);
   const list = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color(), e = new THREE.Euler();
@@ -381,16 +407,17 @@ function buildTrees(scene, bytes, terrain, opts) {
     });
     const tint = (t) => {
       const k = 1.25; c.setRGB(Math.min(1, t.c[0] / 255 * k), Math.min(1, t.c[1] / 255 * k * 1.05), Math.min(1, t.c[2] / 255 * k)).convertSRGBToLinear();
-      const hsl = {}; c.getHSL(hsl); c.setHSL(0.2 + (hsl.h - 0.2) * 0.35 + (t.c[0] % 7) * 0.006, Math.max(0.32, Math.min(0.6, hsl.s * 1.3)), Math.min(0.16, Math.max(0.05, hsl.l * 0.8))); return c;
+      const hsl = {}; c.getHSL(hsl); c.setHSL(0.2 + (hsl.h - 0.2) * 0.35 + (t.c[0] % 7) * 0.006, Math.max(0.32, Math.min(0.6, hsl.s * 1.3)), Math.min(0.2, Math.max(0.07, hsl.l * 1.05))); return c;
     };
     dec.forEach((t, i) => {
       const ry = t.r * (0.75 + (t.h % 1) * 0.3);
-      e.set(0, t.x * 13 % 6.28, 0); q.setFromEuler(e);
-      m.compose(p.set(t.x, t.y + Math.max(ry + 1, t.h - ry), t.z), q, s.set(t.r, ry, t.r)); crowns.setMatrixAt(i, m); crowns.setColorAt(i, tint(t));
+      e.set(0, t.x * 13 % 6.28, (t.z % 1) * 0.2 - 0.1); q.setFromEuler(e);
+      m.compose(p.set(t.x, t.y + Math.max(ry + 1, t.h - ry), t.z), q, s.set(t.r * 0.95, ry, t.r * 0.95)); crowns.setMatrixAt(i, m); crowns.setColorAt(i, tint(t));
     });
     con.forEach((t, i) => {
-      const r = Math.min(t.r, t.h * 0.28);
-      m.compose(p.set(t.x, t.y + t.h * 0.18, t.z), q.identity(), s.set(r, t.h * 0.85, r)); cones.setMatrixAt(i, m); cones.setColorAt(i, tint(t));
+      const r = Math.min(t.r, t.h * 0.3);
+      e.set(0, t.z * 11 % 6.28, 0); q.setFromEuler(e);
+      m.compose(p.set(t.x, t.y + t.h * 0.12, t.z), q, s.set(r, t.h * 0.9, r)); cones.setMatrixAt(i, m); cones.setColorAt(i, tint(t));
     });
     for (const im of [crowns, cones, trunks]) { im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); im.frustumCulled = true; group.add(im); }
     list.push({ x: cx / arr.length, z: cz / arr.length, crowns, cones, trunks });

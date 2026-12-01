@@ -4,6 +4,7 @@ import { makeSky, ithacaParts, ithacaDate } from './sky.js';
 import { makePerson, setLook, animatePerson, LOOK_OPTS, randomLook } from './character.js';
 import { makeTower } from './tower.js';
 import { Audio } from './audio.js';
+import { makeCornell } from './cornell.js';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -79,12 +80,16 @@ const LBL = PLACES.filter(p => !p.area).map(p => ({ ...p, big: BIG.has(p.name), 
 for (const a of AREAS) LBL.push({ ...a, big: false, y: W.groundAt(a.x, a.z) + 12, area: true });
 const towerTopLbl = LBL.find(l => l.name === 'McGraw Tower'); if (towerTopLbl) towerTopLbl.y = tower.topY + 4;
 
-// spawn on Ho Plaza, facing the tower
+// spawn at the foot of McGraw Tower, facing it
 const spawn = () => {
-  const tx = tower.x, tz = tower.z, hp = AREAS[0];
-  P.pos.set(hp.x, 0, hp.z + 6); P.pos.y = W.groundAt(P.pos.x, P.pos.z);
-  P.yaw = Math.atan2(-(tx - P.pos.x), -(tz - P.pos.z)); cam.yaw = P.yaw; cam.pitch = 0.22;
-  if (store.pos && store.pos.length === 3) { P.pos.set(...store.pos); P.pos.y = W.groundAt(P.pos.x, P.pos.z) ; }
+  const hp = AREAS[0], a0 = Math.atan2(hp.x - tower.x, hp.z - tower.z);
+  let x = tower.x, z = tower.z;
+  find: for (let d = 26; d < 50; d += 2) for (let k = 0; k < 16; k++) {
+    const a = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 8, px = tower.x + Math.sin(a) * d, pz = tower.z + Math.cos(a) * d;
+    if (!W.buildingAt(px, pz) && Math.abs(W.terrain.at(px, pz) - tower.baseY) < 3) { x = px; z = pz; break find; }
+  }
+  P.pos.set(x, W.groundAt(x, z), z);
+  P.yaw = Math.atan2(-(tower.x - x), -(tower.z - z)); cam.yaw = P.yaw; cam.pitch = -0.2;
 };
 spawn();
 
@@ -128,17 +133,18 @@ const fade = (fn) => { $('fade').classList.add('on'); setTimeout(() => { fn(); $
 function start() {
   if (started) return; started = true; audio.unlock(settings.sound);
   fade(() => { title.classList.add('off'); $('hud').hidden = false; $('lookPanel').hidden = true; });
-  toast(touch ? 'Drag to look, stick to move' : 'WASD to move, drag to look. Climb McGraw Tower to play the chimes.');
+  toast(`${touch ? 'Drag to look, stick to move.' : 'WASD to move, Shift to run.'} Ithaca right now: ${wx.live ? Math.round(wx.live.t) + '°F, ' + wx.live.label.toLowerCase() : WXN[wx.kind].toLowerCase()}. Open the bucket list (B) for Cornell things to do.`);
 }
 $('menu').addEventListener('click', e => { const a = e.target.closest('button')?.dataset.act; if (a === 'play') start(); if (a === 'look') openLook(); });
 
 // ---------- panels ----------
-const panels = ['searchPanel', 'timePanel', 'setPanel', 'lookPanel'];
+const panels = ['searchPanel', 'timePanel', 'setPanel', 'lookPanel', 'bucketPanel'];
 const closePanels = except => panels.forEach(p => { if (p !== except) $(p).hidden = true; });
 const toggle = id => { const h = !$(id).hidden; closePanels(); $(id).hidden = h; return !h; };
 $('searchBtn').onclick = () => { if (toggle('searchPanel')) { $('q').value = ''; doSearch(); $('q').focus(); } };
 $('timeBtn').onclick = () => toggle('timePanel');
 $('setBtn').onclick = () => toggle('setPanel');
+$('bucketBtn').onclick = () => toggle('bucketPanel');
 $('lookBtn').onclick = () => openLook();
 $('locBtn').onclick = () => { cam.yaw = P.yaw; cam.pitch = 0.28; toast('You are near ' + $('placeName').textContent); };
 let toastT;
@@ -193,6 +199,7 @@ $('realTime').onchange = e => { timeS.real = e.target.checked; if (!timeS.real) 
 tod.oninput = () => { timeS.real = false; $('realTime').checked = false; timeS.min = +tod.value; };
 $('dPrev').onclick = () => { if (timeS.real) { timeS.real = false; $('realTime').checked = false; timeS.min = ithacaParts(new Date()).min; } timeS.dayOff--; };
 $('dNext').onclick = () => { if (timeS.real) { timeS.real = false; $('realTime').checked = false; timeS.min = ithacaParts(new Date()).min; } timeS.dayOff++; };
+const WXN = { clear: 'Clear', cloudy: 'Cloudy', rain: 'Rain', snow: 'Snow', storm: 'Thunderstorm' };
 const wxBtns = [...$('wxSeg').children];
 const setWx = k => { wx.kind = k; wxBtns.forEach(b => b.classList.toggle('on', b.dataset.w === k)); audio.weather(k); };
 $('wxSeg').onclick = e => { const k = e.target.dataset.w; if (!k) return; wx.real = false; $('realWx').checked = false; setWx(k); };
@@ -208,8 +215,8 @@ async function fetchWx() {
   try {
     const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=42.4475&longitude=-76.4851&current=weather_code,temperature_2m,snow_depth&temperature_unit=fahrenheit&timezone=America%2FNew_York');
     const c = (await r.json()).current, code = c.weather_code;
-    const kind = code >= 71 && code <= 77 || code === 85 || code === 86 ? 'snow' : code >= 51 && code <= 67 || code >= 80 && code <= 82 || code >= 95 ? 'rain' : code >= 2 ? 'cloudy' : 'clear';
-    const label = { clear: code === 0 ? 'Clear' : 'Mostly clear', cloudy: code >= 45 && code <= 48 ? 'Fog' : code === 2 ? 'Partly cloudy' : 'Cloudy', rain: 'Rain', snow: 'Snow' }[kind];
+    const kind = code >= 71 && code <= 77 || code === 85 || code === 86 ? 'snow' : code >= 51 && code <= 67 || code >= 80 && code <= 82 ? 'rain' : code >= 95 ? 'storm' : code >= 2 ? 'cloudy' : 'clear';
+    const label = { clear: code === 0 ? 'Clear' : 'Mostly clear', cloudy: code >= 45 && code <= 48 ? 'Fog' : code === 2 ? 'Partly cloudy' : 'Cloudy', rain: 'Rain', snow: 'Snow', storm: 'Thunderstorm' }[kind];
     wx.live = { kind, label, t: c.temperature_2m, snow: c.snow_depth || 0 }; applyLiveWx();
   } catch { $('wxLabel').textContent = '(unavailable)'; }
 }
@@ -243,12 +250,13 @@ const modeBtns = [...$('modes').children];
 function setMode(m) {
   if (P.onTower && m !== 'fly') { toast('Take the stairs down first'); return; }
   if (m === P.mode) return;
+  if (C.sledding) C.stopSled();
   if (P.onTower) { tower.leave(P, true); P.onTower = false; }
   P.mode = m; modeBtns.forEach(b => b.classList.toggle('on', b.dataset.m === m));
   if (m === 'fly') { P.vy = 0; P.pos.y += 3; cam.dist = 16; cam.pitch = 0.35; } else { cam.dist = m === 'bike' ? 8 : 6; P.heading = P.yaw; }
-  $('keys').innerHTML = m === 'fly' ? '<kbd>WASD</kbd> fly <kbd>Space</kbd> up <kbd>Q</kbd> down <kbd>Shift</kbd> fast <kbd>/</kbd> search <kbd>M</kbd> map'
-    : m === 'bike' ? '<kbd>W</kbd> pedal <kbd>S</kbd> brake <kbd>A D</kbd> steer <kbd>Space</kbd> hop <kbd>/</kbd> search <kbd>M</kbd> map'
-      : '<kbd>WASD</kbd> move <kbd>Shift</kbd> run <kbd>Space</kbd> jump <kbd>drag</kbd> look <kbd>/</kbd> search <kbd>M</kbd> map';
+  $('keys').innerHTML = m === 'fly' ? '<kbd>WASD</kbd> fly <kbd>Space</kbd> up <kbd>Q</kbd> down <kbd>Shift</kbd> fast <kbd>/</kbd> search <kbd>M</kbd> map <kbd>B</kbd> bucket list'
+    : m === 'bike' ? '<kbd>W</kbd> pedal <kbd>S</kbd> brake <kbd>A D</kbd> steer <kbd>Space</kbd> hop <kbd>/</kbd> search <kbd>M</kbd> map <kbd>B</kbd> bucket list'
+      : '<kbd>WASD</kbd> move <kbd>Shift</kbd> run <kbd>Space</kbd> jump <kbd>drag</kbd> look <kbd>/</kbd> search <kbd>M</kbd> map <kbd>B</kbd> bucket list';
 }
 $('modes').onclick = e => { const m = e.target.closest('button')?.dataset.m; if (m) setMode(m); };
 
@@ -261,6 +269,7 @@ addEventListener('keydown', e => {
   if (k === 'escape') { closePanels(); $('bigmap').hidden = true; return; }
   if (k === 'm') { toggleMap(); return; }
   if (k === 't') { toggle('timePanel'); return; }
+  if (k === 'b') toggle('bucketPanel');
   if (k === '1') setMode('walk'); if (k === '2') setMode('bike'); if (k === '3' || k === 'f') setMode(P.mode === 'fly' && k === 'f' ? 'walk' : 'fly');
   if (k === 'e') interact();
   if (k === ' ') e.preventDefault();
@@ -296,11 +305,13 @@ function interact() { if (promptAct) promptAct(); }
 function updatePrompt() {
   let text = null; promptAct = null;
   const d = Math.hypot(P.pos.x - tower.x, P.pos.z - tower.z);
-  if (P.onTower) {
-    if (!tower.playing() && tower.atKeys(P.pos)) { text = 'Play the chimes'; promptAct = () => { tower.play(audio, settings.sound); toast('Far Above Cayuga\u2019s Waters'); }; }
+  const cp = C.sledding || !(P.onTower || d < tower.r + 7) ? C.prompt() : null;
+  if (cp) [text, promptAct] = cp;
+  else if (P.onTower) {
+    if (!tower.playing() && tower.atKeys(P.pos)) { text = 'Play the chimes'; promptAct = () => { tower.play(audio, settings.sound); toast('Far Above Cayuga\u2019s Waters'); C.check('chimes'); }; }
     else { text = 'Take the 161 steps back down'; promptAct = () => fade(() => { tower.leave(P); P.onTower = false; }); }
   } else if (d < tower.r + 7 && P.mode !== 'fly' && Math.abs(P.pos.y - tower.baseY) < 6) {
-    text = 'Climb the 161 steps of McGraw Tower'; promptAct = () => fade(() => { if (P.mode === 'bike') setMode('walk'); tower.enter(P); P.onTower = true; P.vy = 0; cam.dist = 8; cam.pitch = 0.3; const q = Math.PI / 2; cam.yaw = tower.faceYaw + Math.round((cam.yaw - tower.faceYaw) / q) * q; });
+    text = 'Climb the 161 steps of McGraw Tower'; promptAct = () => fade(() => { if (P.mode === 'bike') setMode('walk'); tower.enter(P); P.onTower = true; C.check('tower'); P.vy = 0; cam.dist = 8; cam.pitch = 0.3; const q = Math.PI / 2; cam.yaw = tower.faceYaw + Math.round((cam.yaw - tower.faceYaw) / q) * q; });
   }
   $('prompt').hidden = !text; $('act').hidden = !text; if (text) $('promptText').textContent = text;
 }
@@ -416,7 +427,7 @@ function stepPlayer(dt) {
   } else if (P.mode === 'bike') {
     const steer = -inR * dt * (1.9 - Math.min(1, P.speed / 14) * 0.8);
     P.heading += steer * (P.speed > 0.2 ? 1 : 0.6);
-    const target = inF > 0 ? (run ? 13 : 8.5) * inF : 0;
+    const target = inF > 0 ? (run ? 16 : 10) * inF : 0;
     if (inF < 0) P.speed = Math.max(0, P.speed - dt * 12); else P.speed += (target - P.speed) * (1 - Math.exp(-dt * (target > P.speed ? 0.9 : 0.5)));
     // gravity on slopes
     const ahead = W.terrain.at(P.pos.x - Math.sin(P.heading) * 2, P.pos.z - Math.cos(P.heading) * 2) - W.terrain.at(P.pos.x, P.pos.z);
@@ -424,9 +435,10 @@ function stepPlayer(dt) {
     P.pos.x -= Math.sin(P.heading) * P.speed * dt; P.pos.z -= Math.cos(P.heading) * P.speed * dt;
     P.yaw = P.heading;
     if (performance.now() - cam.lastDrag > 1200) cam.yaw += (angDiff(P.heading, cam.yaw)) * (1 - Math.exp(-dt * 2.5));
-  } else {
+  } else if (C.sledding) C.stepSled(dt, inF, inR);
+  else {
     mv.set(0, 0, 0).addScaledVector(fwd, inF).addScaledVector(right, inR); if (mv.lengthSq() > 1) mv.normalize();
-    const sp = (run ? 6.2 : 2.4) * (P.onTower ? 0.6 : 1), want = mv.length() * sp;
+    const sp = (run ? 10 : 4.6) * (P.onTower ? 0.5 : 1), want = mv.length() * sp;
     P.speed += (want - P.speed) * (1 - Math.exp(-dt * 10));
     if (mv.lengthSq() > 0.001) { const ty = Math.atan2(-mv.x, -mv.z); P.yaw += angDiff(ty, P.yaw) * (1 - Math.exp(-dt * 12)); P.pos.x += mv.x / mv.length() * P.speed * dt; P.pos.z += mv.z / mv.length() * P.speed * dt; }
   }
@@ -434,14 +446,14 @@ function stepPlayer(dt) {
     if (P.onTower) tower.clamp(P.pos);
     else W.collide(P.pos, P.mode === 'bike' ? 0.6 : 0.35, P.pos.y);
     const g = P.onTower ? tower.floorY : W.groundAt(P.pos.x, P.pos.z, P.pos.y + 0.01);
-    if (P.grounded && keys.has(' ')) { P.vy = P.mode === 'bike' ? 4.5 : 5.2; P.grounded = false; }
+    if (P.grounded && keys.has(' ') && !C.sledding) { P.vy = P.mode === 'bike' ? 4.5 : 5.2; P.grounded = false; }
     P.vy -= 20 * dt; P.pos.y += P.vy * dt;
     if (P.pos.y <= g + 0.02 || (P.grounded && P.pos.y - g < 0.6 && P.vy <= 0)) { P.pos.y = g; P.vy = 0; P.grounded = true; } else if (P.pos.y > g + 0.6) P.grounded = false;
   }
   const B = W.world.outer; P.pos.x = Math.max(B[0] + 50, Math.min(B[1] - 50, P.pos.x)); P.pos.z = Math.max(B[2] + 50, Math.min(B[3] - 50, P.pos.z));
   player.rotation.y = P.yaw;
   const real = P.pos.distanceTo(prev) / Math.max(dt, 1e-4);
-  animatePerson(player, dt, P.mode === 'walk' ? Math.min(real, 8) : P.speed, P.mode === 'fly' ? 'fly' : P.mode === 'bike' ? 'bike' : (!P.grounded ? 'air' : 'walk'));
+  animatePerson(player, dt, P.mode === 'walk' ? Math.min(real, 12) : P.speed, P.mode === 'fly' ? 'fly' : P.mode === 'bike' ? 'bike' : (!P.grounded || C.sledding ? 'air' : 'walk'));
 }
 const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
 
@@ -465,6 +477,10 @@ function updateCamera(dt) {
 }
 
 // ---------- main loop ----------
+const C = makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, store, save, settings, wx, sky,
+  setTime: m => { timeS.real = false; $('realTime').checked = false; timeS.min = m; },
+  setSnow: v => { wx.snowGround = v; $('snowGround').checked = v; } });
+sky.onFlash(() => audio.thunder());
 let last = performance.now(), acc = 0, frame = 0, lastHour = -1, treeT = 0;
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; frame++;
@@ -478,6 +494,7 @@ function loop(now) {
   } else { stepPlayer(dt); updateCamera(dt); }
   if (settings.npc) tickNPCs(dt);
   tower.update(date, dt);
+  C.update(dt, parts.min, started);
   const focus = started ? P.pos : tmp.set(tower.x, tower.baseY, tower.z);
   const hi = settings.q === 'high', ext = P.mode === 'fly' ? 420 : 110;
   const sc = sky.sun.shadow.camera; if (sc.right !== ext) { sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix(); }
@@ -490,7 +507,7 @@ function loop(now) {
   else if (frame % 3 === 0 && started) drawMini();
   if (frame % 30 === 0) {
     const dl = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' });
-    $('clock').textContent = `${dl} · ${fmtT(parts.min)}${wx.live && wx.real ? ' · ' + Math.round(wx.live.t) + '°F ' + wx.live.label : ''}`;
+    $('clock').textContent = `${dl} · ${fmtT(parts.min)} · ${wx.live && wx.real ? Math.round(wx.live.t) + '°F ' + wx.live.label : WXN[wx.kind]}`;
     $('dateLabel').textContent = dl; $('todLabel').textContent = fmtT(parts.min);
     if (document.activeElement !== tod) tod.value = parts.min;
     const hr = Math.floor(parts.min / 60);
@@ -503,4 +520,4 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 if (new URLSearchParams(location.search).has('play')) start();
-window.__sim = { get frame() { return frame; }, P, cam, W, tower, setMode, go, PLACES, renderer, start, timeS, setWx };
+window.__sim = { C, wx, sky, get frame() { return frame; }, P, cam, W, tower, setMode, go, PLACES, renderer, start, timeS, setWx };

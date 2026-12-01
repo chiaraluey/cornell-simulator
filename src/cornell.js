@@ -1,0 +1,146 @@
+// Cornell-only things: bucket list, Ezra & A.D. White statues, Libe Slope traying, Dairy Bar, Chimes concerts.
+import * as THREE from 'three';
+import { makePerson, animatePerson, randomLook } from './character.js';
+
+const LIST = [
+  ['tower', 'Climb the 161 steps of McGraw Tower'],
+  ['chimes', 'Play the Alma Mater on the Chimes'],
+  ['dairy', 'Get a Bear Tracks cone at the Dairy Bar'],
+  ['tray', 'Go traying down Libe Slope'],
+  ['statues', 'See Ezra and A.D. White shake hands at midnight'],
+  ['sunset', 'Watch the sunset from Libe Slope'],
+  ['suspension', 'Cross the Suspension Bridge'],
+  ['falls', 'Visit Ithaca Falls'],
+  ['beebe', 'Walk by Beebe Lake'],
+  ['collegetown', 'Hang out in Collegetown'],
+  ['commons', 'Head downtown to the Commons'],
+];
+const CONCERTS = [465, 790, 1080]; // 7:45 am, 1:10 pm, 6:00 pm
+
+export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, store, save, settings, wx, setTime, setSnow, sky }) {
+  const done = new Set(store.bucket || []);
+  const listEl = document.getElementById('bucketList'), countEl = document.getElementById('bucketCount');
+  const render = () => {
+    listEl.innerHTML = LIST.map(([id, l]) => `<li class="${done.has(id) ? 'done' : ''}">${l}</li>`).join('');
+    countEl.textContent = `${done.size}/${LIST.length}`;
+  };
+  render();
+  const check = id => {
+    if (done.has(id)) return; done.add(id); store.bucket = [...done]; save(); render();
+    toast(`Bucket list ${done.size}/${LIST.length}: ${LIST.find(e => e[0] === id)[1]}`);
+  };
+  const place = n => PLACES.find(p => p.name === n);
+  const dist = (p, x = P.pos.x, z = P.pos.z) => p ? Math.hypot(x - p.x, z - p.z) : Infinity;
+
+  // ---- Ezra Cornell and A.D. White, facing each other across the Arts Quad
+  const bronze = new THREE.MeshStandardMaterial({ color: '#86683f', metalness: 0.35, roughness: 0.5 });
+  const stone = new THREE.MeshStandardMaterial({ color: '#a29c92', roughness: 0.9 });
+  const statues = [];
+  const M = place('McGraw Hall'), G = place('Goldwin Smith Hall');
+  let mid = null;
+  if (M && G) {
+    const dx = G.x - M.x, dz = G.z - M.z, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L;
+    const outside = (p, s) => { let d = 0; while (d < L / 2 && W.buildingAt(p.x + ux * s * d, p.z + uz * s * d)) d += 1; return d + 14; };
+    const dE = outside(M, 1), dA = outside(G, -1);
+    const E = [M.x + ux * dE, M.z + uz * dE], A = [G.x - ux * dA, G.z - uz * dA];
+    mid = [(E[0] + A[0]) / 2, (E[1] + A[1]) / 2];
+    const yawTo = (a, b) => Math.atan2(-(b[0] - a[0]), -(b[1] - a[1]));
+    for (const [name, at, other] of [['Ezra Cornell', E, A], ['Andrew Dickson White', A, E]]) {
+      const gy = W.groundAt(at[0], at[1]);
+      const ped = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.7, 1.6), stone); ped.position.set(at[0], gy + 0.85, at[1]); ped.castShadow = ped.receiveShadow = true; scene.add(ped);
+      const s = makePerson(randomLook(), { logo: false });
+      s.traverse(o => { if (o.isMesh) { o.material = bronze; o.castShadow = true; } });
+      s.scale.setScalar(1.35); s.position.set(at[0], gy + 1.7, at[1]); s.rotation.y = yawTo(at, other); scene.add(s);
+      statues.push({ name, s, home: at, gy, yaw: s.rotation.y, t: 0 });
+    }
+    // painted footprints: red from Ezra, white from A.D. White, meeting in the middle
+    const fg = new THREE.PlaneGeometry(0.17, 0.32); fg.rotateX(-Math.PI / 2);
+    const mk = (color, from) => {
+      const n = Math.floor(Math.hypot(mid[0] - from[0], mid[1] - from[1]) / 0.62) - 2, im = new THREE.InstancedMesh(fg, new THREE.MeshStandardMaterial({ color, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 }), Math.max(1, n));
+      const fx = (mid[0] - from[0]), fz = (mid[1] - from[1]), fl = Math.hypot(fx, fz), ax = fx / fl, az = fz / fl, m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-ax, -az));
+      for (let i = 0; i < n; i++) {
+        const d = 1.4 + i * 0.62, side = i % 2 ? 0.13 : -0.13, x = from[0] + ax * d - az * side, z = from[1] + az * d + ax * side;
+        m.compose(new THREE.Vector3(x, W.groundAt(x, z) + 0.04, z), q, new THREE.Vector3(1, 1, 1)); im.setMatrixAt(i, m);
+      }
+      im.receiveShadow = true; scene.add(im);
+    };
+    mk('#b31b1b', E); mk('#f4f4f4', A);
+  }
+  let met = false;
+  function tickStatues(dt, min) {
+    if (!mid) return;
+    const midnight = min < 4 || min >= 1439;
+    for (const st of statues) {
+      st.t = Math.max(0, Math.min(1, st.t + (midnight ? dt : -dt) * 0.09));
+      const hx = st.home[0], hz = st.home[1], ex = mid[0] + (hx - mid[0]) * (0.9 / Math.hypot(hx - mid[0], hz - mid[1])), ez = mid[1] + (hz - mid[1]) * (0.9 / Math.hypot(hx - mid[0], hz - mid[1]));
+      const t = st.t, x = hx + (ex - hx) * t, z = hz + (ez - hz) * t, lift = Math.max(0, 1 - t * 8);
+      const moving = t > 0 && t < 1;
+      st.s.position.set(x, W.groundAt(x, z) + 1.7 * lift, z);
+      st.s.rotation.y = midnight || t === 0 ? st.yaw : st.yaw + Math.PI;
+      animatePerson(st.s, dt, moving ? 1.1 : 0, 'walk');
+    }
+    const together = statues.every(s => s.t >= 1);
+    if (together && !met) { met = true; if (dist({ x: mid[0], z: mid[1] }) < 120) { toast('At midnight, Ezra Cornell and A.D. White meet to shake hands'); check('statues'); } }
+    if (!together) met = false;
+  }
+
+  // ---- Dairy Bar cone
+  const S = place('Stocking Hall');
+  const cone = new THREE.Group();
+  { const c = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 10), new THREE.MeshStandardMaterial({ color: '#c58f4e', roughness: 0.9 })); c.rotation.x = Math.PI; c.position.y = 0;
+    const s = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 8), new THREE.MeshStandardMaterial({ color: '#ead6ae', roughness: 0.7 })); s.position.y = 0.1;
+    const f = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 4), new THREE.MeshStandardMaterial({ color: '#4a2a18' })); f.position.set(0.03, 0.13, 0.02);
+    cone.add(c, s, f); cone.position.set(0.3, 1.0, -0.22); cone.visible = false; player.add(cone); }
+  let coneT = 0;
+
+  // ---- Libe Slope traying
+  const LS = place('Libe Slope');
+  const tray = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.04, 0.75), new THREE.MeshStandardMaterial({ color: '#8a1b1b', roughness: 0.5 }));
+  tray.position.y = 0.02; tray.visible = false; player.add(tray);
+  let sled = null;
+  const startSled = () => {
+    if (!wx.snowGround) { setSnow(true); toast('Fresh snow on Libe Slope. Grab a tray!'); }
+    sled = { vx: -Math.sin(P.yaw) * 2, vz: -Math.cos(P.yaw) * 2, t: 0, run: 0 }; tray.visible = true;
+  };
+  const stopSled = () => { sled = null; tray.visible = false; P.speed = 0; };
+  function stepSled(dt, inF, inR) {
+    const x = P.pos.x, z = P.pos.z, e = 1.5, T = W.terrain;
+    const gx = (T.at(x + e, z) - T.at(x - e, z)) / (2 * e), gz = (T.at(x, z + e) - T.at(x, z - e)) / (2 * e);
+    sled.vx -= gx * 9.8 * dt; sled.vz -= gz * 9.8 * dt;
+    let sp = Math.hypot(sled.vx, sled.vz);
+    if (inF > 0 && sp < 3) { sled.vx -= Math.sin(P.yaw) * 2 * dt; sled.vz -= Math.cos(P.yaw) * 2 * dt; }
+    const turn = -inR * dt * 1.3, c = Math.cos(turn), s = Math.sin(turn), vx = sled.vx * c + sled.vz * s, vz = -sled.vx * s + sled.vz * c;
+    const fr = Math.exp(-dt * (inF < 0 ? 1.6 : 0.07)); sled.vx = vx * fr; sled.vz = vz * fr;
+    sp = Math.hypot(sled.vx, sled.vz); if (sp > 16) { sled.vx *= 16 / sp; sled.vz *= 16 / sp; sp = 16; }
+    P.pos.x += sled.vx * dt; P.pos.z += sled.vz * dt; sled.t += dt; sled.run += sp * dt; P.speed = sp;
+    if (sp > 0.4) P.yaw += ((Math.atan2(-sled.vx, -sled.vz) - P.yaw + Math.PI * 3) % (Math.PI * 2) - Math.PI) * (1 - Math.exp(-dt * 6));
+    if (sled.run > 30) check('tray');
+    if (sled.t > 3 && sp < 0.35) { stopSled(); toast('What a run. Press E on the slope to go again.'); }
+  }
+
+  // ---- Chimes concerts and visits
+  let lastMin = -1, concertT = 0;
+  const visits = [['suspension', 'Suspension Bridge', 14], ['falls', 'Ithaca Falls', 70], ['beebe', 'Beebe Lake', 130], ['collegetown', 'Collegetown', 90], ['commons', 'The Commons', 90]].map(([id, n, r]) => [id, place(n), r]);
+  function update(dt, min, started) {
+    tickStatues(dt, min);
+    if (coneT > 0 && (coneT -= dt) <= 0) cone.visible = false;
+    if (!started) { lastMin = min; return; }
+    if (lastMin >= 0 && !tower.playing() && concertT <= 0) for (const c of CONCERTS) if (lastMin < c && min >= c && min - lastMin < 30) {
+      const d = Math.hypot(P.pos.x - tower.x, P.pos.z - tower.z), g = 0.22 / (1 + d / 220);
+      if (settings.sound && g > 0.01) concertT = audio.chimes(true, g);
+      if (d < 900) toast('The Chimes concert is starting at McGraw Tower');
+    }
+    concertT -= dt; lastMin = min;
+    if (P.mode !== 'fly') for (const [id, p, r] of visits) if (dist(p) < r) check(id);
+    if (dist(LS) < 150 && sky.state.alt > -0.04 && sky.state.alt < 0.07 && min > 720 && P.mode !== 'fly') check('sunset');
+  }
+  function prompt() {
+    if (sled) return ['Stand up', stopSled];
+    const ground = P.mode !== 'fly' && P.grounded;
+    if (mid && ground && statues.some(s => dist({ x: s.home[0], z: s.home[1] }) < 7)) return ['Wait for midnight on the Arts Quad', () => { setTime(1438); toast('Legend says the statues walk the painted footprints at midnight to shake hands'); }];
+    if (LS && ground && P.mode === 'walk' && dist(LS) < 60) return ['Grab a dining-hall tray and sled down Libe Slope', startSled];
+    if (S && ground && dist(S) < Math.hypot(S.b.maxx - S.b.minx, S.b.maxz - S.b.minz) / 2 + 8) return ['Get a cone of Bear Tracks at the Cornell Dairy Bar', () => { cone.visible = true; coneT = 180; toast('Bear Tracks from the Cornell Dairy Bar'); check('dairy'); }];
+    return null;
+  }
+  return { update, prompt, check, stepSled, get sledding() { return !!sled; }, stopSled };
+}
