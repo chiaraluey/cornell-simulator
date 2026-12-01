@@ -104,3 +104,4 @@ input[type=checkbox] { accent-color: var(--red); width: 16px; height: 16px; }
 .bucket li.done { color: rgb(255 255 255 / .5); text-decoration: line-through; }
 .bucket li.done::before { background: var(--red, #b31b1b); border-color: var(--red, #b31b1b); }
 @media (max-width: 960px) { .keys { display: none; } }
+#bucketPanel { max-height: calc(100vh - 90px - var(--st) - var(--sb)); overflow-y: auto; }
