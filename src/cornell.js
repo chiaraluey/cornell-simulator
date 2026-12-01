@@ -72,12 +72,13 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
     const midnight = min < 4 || min >= 1439;
     for (const st of statues) {
       st.t = Math.max(0, Math.min(1, st.t + (midnight ? dt : -dt) * 0.09));
-      const hx = st.home[0], hz = st.home[1], ex = mid[0] + (hx - mid[0]) * (0.9 / Math.hypot(hx - mid[0], hz - mid[1])), ez = mid[1] + (hz - mid[1]) * (0.9 / Math.hypot(hx - mid[0], hz - mid[1]));
+      const hx = st.home[0], hz = st.home[1], ex = mid[0] + (hx - mid[0]) * (0.42 / Math.hypot(hx - mid[0], hz - mid[1])), ez = mid[1] + (hz - mid[1]) * (0.42 / Math.hypot(hx - mid[0], hz - mid[1]));
       const t = st.t, x = hx + (ex - hx) * t, z = hz + (ez - hz) * t, lift = Math.max(0, 1 - t * 8);
       const moving = t > 0 && t < 1;
       st.s.position.set(x, W.groundAt(x, z) + 1.7 * lift, z);
       st.s.rotation.y = midnight || t === 0 ? st.yaw : st.yaw + Math.PI;
       animatePerson(st.s, dt, moving ? 1.1 : 0, 'walk');
+      if (t >= 1) st.s.userData.arms[1].rotation.x = -1.25 + Math.sin(performance.now() / 180) * 0.12;
     }
     const together = statues.every(s => s.t >= 1);
     if (together && !met) { met = true; if (dist({ x: mid[0], z: mid[1] }) < 120) { toast('At midnight, Ezra Cornell and A.D. White meet to shake hands'); check('statues'); } }
