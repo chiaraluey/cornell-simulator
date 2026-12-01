@@ -5,6 +5,11 @@ import { makePerson, setLook, animatePerson, LOOK_OPTS, randomLook } from './cha
 import { makeTower } from './tower.js';
 import { Audio } from './audio.js';
 import { makeCornell } from './cornell.js';
+import { makeLamps } from './lamps.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -25,12 +30,17 @@ const save = () => { try { localStorage.setItem('cornellsim', JSON.stringify(sto
 const settings = Object.assign({ q: softGPU || touch ? 'low' : 'high', labels: true, npc: true, sound: true }, store.settings || {});
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 60000);
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.55, 0.85);
+composer.addPass(bloom); composer.addPass(new OutputPass());
 function applyQuality() {
   const hi = settings.q === 'high';
   renderer.setPixelRatio(Math.min(devicePixelRatio, hi ? 1.75 : 1) * (softGPU ? 0.6 : 1));
+  composer.setPixelRatio(renderer.getPixelRatio());
   renderer.shadowMap.enabled = hi; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
 }
-function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+function resize() { renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize);
 applyQuality(); resize();
 const sky = makeSky(scene, renderer);
@@ -52,6 +62,8 @@ const data = await loadWorld(f => { bar.style.width = (f * 92).toFixed(0) + '%';
 $('note').textContent = 'Building Ithaca';
 await new Promise(r => setTimeout(r, 30));
 W = buildWorld(scene, data, settings);
+const lamps = await makeLamps(scene, W);
+const lantern = new THREE.PointLight('#ffd3a0', 0, 45, 1.5); scene.add(lantern);
 const tRec = W.blds.find(b => b.name === 'McGraw Tower');
 tower = makeTower(scene, tRec, W);
 const KX = W.world.k[0], KZ = W.world.k[1], [OLAT, OLON] = W.world.origin;
@@ -328,7 +340,7 @@ function drawMini() {
   mctx.fillStyle = '#4a5a4e'; mctx.fillRect(0, 0, S, S);
   mctx.translate(S / 2, S / 2); mctx.rotate(cam.yaw); const k = S / span;
   mctx.drawImage(mapImg, (P.pos.x - ix0) * sx - span / 2 * sx, (P.pos.z - iz0) * sz - span / 2 * sz, span * sx, span * sz, -S / 2, -S / 2, S, S);
-  mctx.fillStyle = '#fff'; mctx.font = '600 20px Inter, system-ui'; mctx.textAlign = 'center'; mctx.shadowColor = '#000'; mctx.shadowBlur = 6;
+  mctx.fillStyle = '#fff'; mctx.font = '600 20px "Public Sans", system-ui'; mctx.textAlign = 'center'; mctx.shadowColor = '#000'; mctx.shadowBlur = 6;
   const nx = (tower.x - P.pos.x) * k, nz = (tower.z - P.pos.z) * k;
   if (Math.hypot(nx, nz) < S / 2 - 12) { mctx.fillStyle = '#b31b1b'; mctx.beginPath(); mctx.arc(nx, nz, 7, 0, 7); mctx.fill(); }
   for (const n of npcs) if (n.root.visible) { const x = (n.root.position.x - P.pos.x) * k, z = (n.root.position.z - P.pos.z) * k; mctx.fillStyle = 'rgba(255,255,255,.7)'; mctx.fillRect(x - 2, z - 2, 4, 4); }
@@ -349,7 +361,7 @@ function drawBig() {
   const s = Math.min((w - 40) / (ix1 - ix0), (h - 80) / (iz1 - iz0)), mw = (ix1 - ix0) * s, mh = (iz1 - iz0) * s, ox = (w - mw) / 2, oy = (h - mh) / 2 - 10;
   bmRect = { ox, oy, s, w, h };
   bctx.drawImage(mapImg, ox, oy, mw, mh);
-  bctx.font = '500 12px Inter, system-ui'; bctx.textAlign = 'center';
+  bctx.font = '500 12px "Public Sans", system-ui'; bctx.textAlign = 'center';
   for (const p of PLACES) if (p.area || BIG.has(p.name)) { const x = ox + (p.x - ix0) * s, y = oy + (p.z - iz0) * s; bctx.fillStyle = 'rgba(0,0,0,.55)'; const tw = bctx.measureText(p.name).width + 10; bctx.fillRect(x - tw / 2, y - 9, tw, 18); bctx.fillStyle = p.area ? '#fff' : '#ffd7d7'; bctx.fillText(p.name, x, y + 4); }
   const px = ox + (P.pos.x - ix0) * s, py = oy + (P.pos.z - iz0) * s;
   bctx.fillStyle = '#b31b1b'; bctx.strokeStyle = '#fff'; bctx.lineWidth = 3; bctx.beginPath(); bctx.arc(px, py, 8, 0, 7); bctx.fill(); bctx.stroke();
@@ -501,6 +513,9 @@ function loop(now) {
   const sc = sky.sun.shadow.camera; if (sc.right !== ext) { sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix(); }
   sky.update(date, wx.kind, focus); sky.tickPrecip(dt, camera.position);
   W.wallMat.emissiveIntensity = sky.state.night * 1.4;
+  lamps.update(sky.state.night);
+  lantern.position.set(P.pos.x, P.pos.y + 3.2, P.pos.z); lantern.intensity = started && P.mode !== 'fly' ? sky.state.night * 60 : 0;
+  bloom.strength = 0.12 + 0.55 * sky.state.night;
   snowUniform.value += ((wx.snowGround ? 1 : 0) - snowUniform.value) * Math.min(1, dt * 0.8);
   if ((treeT -= dt) < 0) { treeT = 0.4; W.trees.update(camera.position, hi ? (P.mode === 'fly' ? 3200 : 1800) : (P.mode === 'fly' ? 1600 : 650)); }
   if (frame % 2 === 0) updateLabels();
@@ -517,9 +532,11 @@ function loop(now) {
     lastHour = hr;
   }
   audio.update(P.mode === 'fly' ? P.speed : 0);
-  renderer.render(scene, camera);
+  if (hi) composer.render(); else renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
 if (new URLSearchParams(location.search).has('play')) start();
-window.__sim = { C, wx, sky, get frame() { return frame; }, P, cam, W, tower, setMode, go, PLACES, renderer, start, timeS, setWx };
+const panelBtn = { searchBtn: 'searchPanel', timeBtn: 'timePanel', lookBtn: 'lookPanel', bucketBtn: 'bucketPanel', setBtn: 'setPanel' };
+new MutationObserver(() => { for (const [b, p] of Object.entries(panelBtn)) $(b).classList.toggle('on', !$(p).hidden); }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+window.__sim = { C, wx, sky, camera, lamps, get frame() { return frame; }, P, cam, W, tower, setMode, go, PLACES, renderer, start, timeS, setWx };

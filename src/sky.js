@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Sky } from 'three/addons/Sky.js';
+import { Sky } from 'three/addons/objects/Sky.js';
 
 const LAT = 42.4475, LON = -76.4851;
 // NOAA-style solar position; returns {alt, az} in radians (az from north, clockwise)
@@ -81,7 +81,7 @@ export function makeSky(scene, renderer) {
 
   const state = { night: 0, alt: 0 };
   const sunDir = new THREE.Vector3();
-  const fogDay = new THREE.Color('#c9d6e3'), fogDusk = new THREE.Color('#d9a988'), fogNight = new THREE.Color('#0d131d'), fogGrey = new THREE.Color('#9aa3ab');
+  const fogDay = new THREE.Color('#c9d6e3'), fogDusk = new THREE.Color('#d9a988'), fogNight = new THREE.Color('#1a2334'), fogGrey = new THREE.Color('#9aa3ab');
   function update(date, wx, focus) {
     const { alt, az } = sunPos(date);
     state.alt = alt;
@@ -91,18 +91,18 @@ export function makeSky(scene, renderer) {
     cu.cover.value += ((wx === 'clear' ? 0.32 : wx === 'cloudy' ? 0.72 : 0.97) - cu.cover.value) * 0.02;
     cu.dark.value += ((storm ? 0.75 : wx === 'rain' ? 0.5 : wx === 'snow' ? 0.3 : wx === 'cloudy' ? 0.15 : 0) - cu.dark.value) * 0.02;
     cu.t.value = performance.now() / 1000 * (storm ? 3 : 1); cu.sunDir.value.copy(sunDir); clouds.position.copy(focus);
-    u.turbidity.value = cloudy ? 14 : 6; u.rayleigh.value = cloudy ? 3.2 : 1.6;
+    u.turbidity.value = cloudy ? 14 : 3; u.rayleigh.value = cloudy ? 3.2 : 1.15;
     const day = THREE.MathUtils.smoothstep(alt, -0.1, 0.12);
     const golden = 1 - THREE.MathUtils.smoothstep(alt, 0.02, 0.35);
     state.night = 1 - THREE.MathUtils.smoothstep(alt, -0.14, 0.02);
     const ld = alt > -0.02 ? sunDir : sunDir.clone().set(-sunDir.x, 0.6, -sunDir.z).normalize(); // moonlight from opposite side
     sun.position.copy(focus).addScaledVector(ld, 600); sun.target.position.copy(focus);
-    sun.intensity = (cloudy ? 0.8 : 2.3) * day + 0.25 * state.night;
+    sun.intensity = (cloudy ? 0.8 : 2.3) * day + (cloudy ? 0.35 : 0.7) * state.night;
     sun.color.set('#fff6ea').lerp(new THREE.Color('#ffb070'), golden * day).lerp(new THREE.Color('#8fa6d6'), state.night);
-    hemi.intensity = (cloudy ? 1.0 : 0.6) * day + 0.18 * state.night;
-    hemi.color.set('#bcd4ff').lerp(new THREE.Color('#5a6f9a'), state.night);
-    renderer.toneMappingExposure = 0.55 + 0.33 * day;
-    const nightC = new THREE.Color('#1a2130'), duskC = new THREE.Color('#ffc59a');
+    hemi.intensity = (cloudy ? 1.0 : 0.6) * day + 0.6 * state.night;
+    hemi.color.set('#bcd4ff').lerp(new THREE.Color('#7085b8'), state.night);
+    renderer.toneMappingExposure = 0.8 + 0.1 * day;
+    const nightC = new THREE.Color('#2b3550'), duskC = new THREE.Color('#ffc59a');
     cu.lit.value.set('#ffffff').lerp(duskC, golden * day * 0.8).lerp(nightC, state.night);
     cu.shade.value.set('#8f99a6').lerp(new THREE.Color('#b08a7c'), golden * day * 0.5).lerp(new THREE.Color('#0b0f17'), state.night);
     const now = performance.now(), fdt = Math.min(1, (now - lastT) / 1000); lastT = now;
