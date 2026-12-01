@@ -202,7 +202,7 @@ $('dPrev').onclick = () => { if (timeS.real) { timeS.real = false; $('realTime')
 $('dNext').onclick = () => { if (timeS.real) { timeS.real = false; $('realTime').checked = false; timeS.min = ithacaParts(new Date()).min; } timeS.dayOff++; };
 const WXN = { clear: 'Clear', cloudy: 'Cloudy', rain: 'Rain', snow: 'Snow', storm: 'Thunderstorm' };
 const wxBtns = [...$('wxSeg').children];
-const setWx = k => { wx.kind = k; wxBtns.forEach(b => b.classList.toggle('on', b.dataset.w === k)); audio.weather(k); };
+const setWx = k => { wx.kind = k; wx.dirty = true; wxBtns.forEach(b => b.classList.toggle('on', b.dataset.w === k)); audio.weather(k); };
 $('wxSeg').onclick = e => { const k = e.target.dataset.w; if (!k) return; wx.real = false; $('realWx').checked = false; setWx(k); };
 $('realWx').onchange = e => { wx.real = e.target.checked; if (wx.real) applyLiveWx(); };
 $('snowGround').onchange = e => { wx.snowGround = e.target.checked; };
@@ -506,7 +506,8 @@ function loop(now) {
   if (frame % 2 === 0) updateLabels();
   if (frame % 15 === 0 && started) { updatePlace(); updatePrompt(); drawMini(); store.pos = P.onTower ? null : [P.pos.x, P.pos.y, P.pos.z]; if (frame % 300 === 0) save(); }
   else if (frame % 3 === 0 && started) drawMini();
-  if (frame % 30 === 0) {
+  if (frame % 30 === 0 || wx.dirty) {
+    wx.dirty = false;
     const dl = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' });
     $('clock').textContent = `${dl} · ${fmtT(parts.min)} · ${wx.live && wx.real ? Math.round(wx.live.t) + '°F ' + wx.live.label : WXN[wx.kind]}`;
     $('dateLabel').textContent = dl; $('todLabel').textContent = fmtT(parts.min);
