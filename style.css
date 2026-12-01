@@ -77,6 +77,8 @@ body.touch .jump, body.touch .act { display: block; position: absolute; right: c
 body.touch .act { bottom: calc(156px + var(--sb)); background: var(--red); }
 body.touch .keys { display: none; }
 body.touch .act[hidden] { display: none; }
+.snowb { display: none; }
+body.touch .snowb:not([hidden]) { display: block; position: absolute; right: calc(96px + var(--sr)); bottom: calc(80px + var(--sb)); width: 64px; height: 64px; border-radius: 50%; border: 1px solid var(--faint); background: var(--bg); color: var(--ink); font: 600 11px/1.2 var(--ui); }
 
 /* labels */
 #labels { position: fixed; inset: 0; pointer-events: none; z-index: 4; overflow: hidden; }

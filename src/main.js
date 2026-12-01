@@ -318,7 +318,7 @@ const endStick = () => { stick.id = null; stick.x = stick.y = 0; knob.style.tran
 st.addEventListener('pointerup', endStick); st.addEventListener('pointercancel', endStick);
 const jb = $('jump');
 jb.addEventListener('pointerdown', e => { e.preventDefault(); keys.add(' '); }); jb.addEventListener('pointerup', () => keys.delete(' ')); jb.addEventListener('pointercancel', () => keys.delete(' '));
-$('act').onclick = () => interact(); $('prompt').onclick = () => interact();
+$('act').onclick = () => interact(); $('snowb').onclick = () => C.throwBall(); $('prompt').onclick = () => interact();
 
 // ---------- McGraw Tower interaction ----------
 let promptAct = null;
@@ -334,6 +334,7 @@ function updatePrompt() {
   } else if (d < tower.r + 7 && P.mode !== 'fly' && Math.abs(P.pos.y - tower.baseY) < 6) {
     text = 'Climb the 161 steps of McGraw Tower'; promptAct = () => fade(() => { if (P.mode === 'bike') setMode('walk'); tower.enter(P); P.onTower = true; C.check('tower'); P.vy = 0; cam.dist = 8; cam.pitch = 0.3; const q = Math.PI / 2; cam.yaw = tower.faceYaw + Math.round((cam.yaw - tower.faceYaw) / q) * q; });
   }
+  $('snowb').hidden = !(wx.snowGround && P.mode === 'walk' && !C.sledding);
   $('prompt').hidden = !text; $('act').hidden = !text; if (text) $('promptText').textContent = text;
 }
 
