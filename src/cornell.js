@@ -174,7 +174,7 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
       b.v.y -= 9.8 * dt; b.m.position.addScaledVector(b.v, dt); b.t += dt;
       const p = b.m.position;
       if (TD && Math.hypot(p.x - TD.root.position.x, p.z - TD.root.position.z) < 0.8 && p.y - TD.root.position.y < 2.4) { b.m.visible = false; TD.wave = 1.2; toast('Direct hit on Touchdown!'); continue; }
-      if (p.y < W.groundAt(p.x, p.z, p.y + 0.5) || W.buildingAt(p.x, p.z) || b.t > 6) b.m.visible = false;
+      if (p.y < W.groundAt(p.x, p.z, p.y + 0.5) || p.y < (W.buildingAt(p.x, p.z)?.top ?? -1e9) || b.t > 6) b.m.visible = false;
     }
   }
 
