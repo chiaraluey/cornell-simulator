@@ -61,12 +61,12 @@ const AREAS = [
   ['Ho Plaza', 42.44700, -76.48485, 'Central Campus'], ['Arts Quad', 42.44890, -76.48385, 'Central Campus'],
   ['Libe Slope', 42.44790, -76.48710, 'West of Central Campus'], ['Beebe Lake', 42.45130, -76.47760, 'Fall Creek'],
   ['Ithaca Falls', 42.45290, -76.49200, 'Fall Creek Gorge'], ['Triphammer Falls', 42.45095, -76.48035, 'Beebe Lake dam'],
-  ['Suspension Bridge', 42.45200, -76.48380, 'Fall Creek Gorge'], ['Cascadilla Gorge', 42.44330, -76.49050, 'Collegetown'],
+  ['Suspension Bridge', 42.45167, -76.48891, 'Fall Creek Gorge'], ['Cascadilla Gorge', 42.44330, -76.49050, 'Collegetown'],
   ['Collegetown', 42.44200, -76.48550, 'College Ave'], ['The Commons', 42.43935, -76.49800, 'Downtown Ithaca'],
   ['Engineering Quad', 42.44470, -76.48250, 'South Campus'], ['Ag Quad', 42.44870, -76.47800, 'East Campus'],
   ['Schoellkopf Field', 42.44450, -76.47760, 'Athletics'], ['North Campus', 42.45550, -76.47860, 'First-year housing'],
   ['West Campus', 42.44720, -76.49010, 'Residential houses'], ['Fall Creek Gorge', 42.45230, -76.48900, 'Gorge'],
-  ['Thurston Avenue Bridge', 42.45170, -76.48230, 'Fall Creek Gorge'], ['Fall Creek', 42.45550, -76.49200, 'Neighborhood'],
+  ['Thurston Avenue Bridge', 42.45191, -76.48587, 'Fall Creek Gorge'], ['Fall Creek', 42.45550, -76.49200, 'Neighborhood'],
 ].map(([n, la, lo, s]) => { const [x, z] = ll(la, lo); return { name: n, x, z, sub: s, area: true }; });
 const byName = new Map();
 for (const b of W.blds) if (b.name && !/^\d/.test(b.name)) {
