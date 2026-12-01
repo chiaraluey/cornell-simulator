@@ -512,7 +512,7 @@ function loop(now) {
     $('dateLabel').textContent = dl; $('todLabel').textContent = fmtT(parts.min);
     if (document.activeElement !== tod) tod.value = parts.min;
     const hr = Math.floor(parts.min / 60);
-    if (lastHour !== -1 && hr !== lastHour && timeS.real && started && settings.sound) audio.strike(hr % 12 || 12, Math.hypot(P.pos.x - tower.x, P.pos.z - tower.z));
+    if (lastHour !== -1 && hr !== lastHour && timeS.real && started && settings.sound && !C.concert) audio.strike(hr % 12 || 12, Math.hypot(P.pos.x - tower.x, P.pos.z - tower.z));
     lastHour = hr;
   }
   audio.update(P.mode === 'fly' ? P.speed : 0);

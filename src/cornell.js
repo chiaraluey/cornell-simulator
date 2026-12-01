@@ -142,5 +142,5 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
     if (S && ground && dist(S) < Math.hypot(S.b.maxx - S.b.minx, S.b.maxz - S.b.minz) / 2 + 8) return ['Get a cone of Bear Tracks at the Cornell Dairy Bar', () => { cone.visible = true; coneT = 180; toast('Bear Tracks from the Cornell Dairy Bar'); check('dairy'); }];
     return null;
   }
-  return { update, prompt, check, stepSled, get sledding() { return !!sled; }, stopSled };
+  return { get concert() { return concertT > 0; }, update, prompt, check, stepSled, get sledding() { return !!sled; }, stopSled };
 }
