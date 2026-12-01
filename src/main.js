@@ -342,7 +342,7 @@ function drawBig() {
   bctx.fillStyle = '#b31b1b'; bctx.strokeStyle = '#fff'; bctx.lineWidth = 3; bctx.beginPath(); bctx.arc(px, py, 8, 0, 7); bctx.fill(); bctx.stroke();
 }
 bmc.onclick = e => {
-  const { ox, oy, s } = bmRect, x = (e.clientX - ox) / s + ix0, z = (e.clientY - oy) / s + iz0;
+  const { ox, oy, s } = bmRect, r = bmc.getBoundingClientRect(), cx = (e.clientX - r.left) * innerWidth / r.width, cy = (e.clientY - r.top) * innerHeight / r.height, x = (cx - ox) / s + ix0, z = (cy - oy) / s + iz0;
   if (x < ix0 || x > ix1 || z < iz0 || z > iz1) { bm.hidden = true; return; }
   bm.hidden = true; let best = null, bd = 40; for (const p of PLACES) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } }
   go(best && !best.b ? best : { name: best?.name || 'Here', x, z, b: W.buildingAt(x, z) });
