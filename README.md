@@ -25,7 +25,7 @@ python3 tools/build_world.py
 python3 tools/build_ground.py   # ground.jpg and lamps.json, after build_world
 ```
 
-People models (`data/people/`) are the Ready Player Me and Michelle samples from the three.js examples; `tools/retarget.html` retargets the three.js Soldier walk and run clips onto them and writes `anims.json`.
+Students (`data/people/t1.glb`, `f1`, `m2`, `f2`) are built from the CC0 MakeHuman system assets with Blender 4.2 and the MPFB2 add-on: `tools/people/gen.sh`. `python3 tools/dump_anims.py` (with a local server on :8765) opens `tools/retarget.html`, which retargets the three.js Soldier walk and run onto them, adds a relaxed idle, and writes `anims.json`. `tools/avatar.html?m=t1,f1,m2,f2&c=Walk` previews them.
 
 ## Deploy
 

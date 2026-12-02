@@ -1,7 +1,10 @@
 // Talking to students: names, majors, Cornell chat, directions, walking together, waves and snowball fights.
 import * as THREE from 'three';
 
-const FIRST = ['Maya', 'Ethan', 'Priya', 'Jordan', 'Sofia', 'Marcus', 'Aiko', 'Diego', 'Hannah', 'Kwame', 'Lily', 'Omar', 'Grace', 'Noah', 'Zoe', 'Ravi', 'Chloe', 'Sam', 'Isabel', 'Leo', 'Mei', 'Tyler', 'Amara', 'Ben', 'Nadia', 'Owen', 'Elena', 'Jamal', 'Ava', 'Felix'];
+const FIRST = {
+  f: ['Maya', 'Priya', 'Sofia', 'Aiko', 'Hannah', 'Lily', 'Grace', 'Zoe', 'Chloe', 'Isabel', 'Mei', 'Amara', 'Nadia', 'Elena', 'Ava'],
+  m: ['Ethan', 'Jordan', 'Marcus', 'Diego', 'Kwame', 'Omar', 'Noah', 'Ravi', 'Sam', 'Leo', 'Tyler', 'Ben', 'Owen', 'Jamal', 'Felix'],
+};
 const MAJORS = [
   ['Computer Science', 'Gates Hall at 3 am is basically my second home.'],
   ['ILR', 'ILR, so I live in Ives Hall. Ask me anything about labor law.'],
@@ -45,7 +48,7 @@ export function makePeople({ scene, camera, P, npcs, PLACES, toast, wx, C, playe
   let talking = null, opts = [], followers = [], walkedTogether = 0;
 
   // identity, assigned once per NPC
-  const who = n => n.who || (n.who = { name: pick(FIRST), year: 27 + Math.floor(Math.random() * 4), major: pick(MAJORS), seen: 0 });
+  const who = n => n.who || (n.who = { name: pick(FIRST[/^f/.test(n.root.userData.model) ? 'f' : 'm']), year: 27 + Math.floor(Math.random() * 4), major: pick(MAJORS), seen: 0 });
 
   // ---- speech bubbles over heads
   const layer = $('bubbles'), pool = [];

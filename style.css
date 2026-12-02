@@ -118,6 +118,10 @@ label.row { cursor: pointer; }
 .sw { display: flex; flex-wrap: wrap; gap: 6px; }
 .sw button { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; outline: 1px solid rgb(245 241 234 / .2); }
 .sw button.on { border-color: var(--bg2); outline: 2px solid #fff; }
+#swatches { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#swatches .who { padding: 12px 10px; border-radius: 10px; border: 1px solid rgb(245 241 234 / .18); background: rgb(255 255 255 / .05); color: inherit; font: 600 14px var(--ui); cursor: pointer; transition: background .15s, border-color .15s; }
+#swatches .who:hover { background: rgb(255 255 255 / .1); }
+#swatches .who.on { border-color: #fff; background: rgb(179 27 27 / .55); }
 .bigmap { position: fixed; inset: 0; z-index: 9; background: rgb(10 9 8 / .85); display: grid; place-items: center; align-content: center; gap: 12px; }
 .bigmap canvas { width: min(92vw, 82vh); height: min(92vw, 82vh); border-radius: 6px; cursor: crosshair; box-shadow: 0 20px 80px rgb(0 0 0 / .6); border: 1px solid var(--faint); }
 .bigmap p { margin: 0; font-size: 12px; color: var(--mut); }

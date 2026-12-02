@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SU from 'three/addons/utils/SkeletonUtils.js';
+import { matchRest } from './restpose.js';
 
 export const LOOK_OPTS = {
   top: ['#b31b1b', '#f2efe8', '#222428', '#2f4f7f', '#5c6b4f', '#d9a441', '#7a3e6b', '#e3e7ea'],
   bottom: ['#2c3440', '#1d1e22', '#4f5a6b', '#857563', '#cfc6b4', '#6b2f2f'],
   skin: ['#f3d2bd', '#e6b896', '#c99572', '#a5704f', '#7a4f36', '#4f3426'],
   hair: ['#1c1714', '#4a3022', '#8a5a33', '#c9a06a', '#d9d3c7', '#9b3d24'],
+  who: ['t1', 'f1', 'm2', 'f2'],
 };
 export const randomLook = () => Object.fromEntries(Object.entries(LOOK_OPTS).map(([k, v]) => [k, v[Math.floor(Math.random() * v.length)]]));
 
@@ -63,16 +65,18 @@ export function makePerson(look, { logo = true, bike = false, real = true, model
     umbrella.add(canopy, pole, hook); umbrella.position.set(0.24, 0, -0.42);
   }
   root.userData = { body, legs, arms, mats, bike: bikeG, head, umbrella, phase: Math.random() * 6, look: { ...look }, statue };
-  if (real) { root.userData.model = model ?? (Math.random() < 0.6 ? 'rpm' : 'mich'); crowd.push(root); if (RIG) rig(root); }
+  if (real) { root.userData.model = MODELS[model] ? model : MODELS[look.who] ? look.who : 't1'; crowd.push(root); if (RIG) rig(root); }
   return root;
 }
 
-// Realistic skinned humans (three.js example avatars) driven by retargeted Mixamo clips.
+// Realistic skinned students (CC0 MakeHuman, tools/people) driven by retargeted Mixamo clips.
 // The box person above stays as the fallback while they load, and its limb groups remain the
 // pose API: other modules set arms[i].rotation.x and finishPeople() aims the real bones to match.
-const MODELS = {
-  rpm: { file: 'readyplayer.me.glb', yaw: 0, pre: '', hide: ['Wolf3D_Headwear'], hair: true },
-  mich: { file: 'Michelle.glb', yaw: Math.PI, pre: 'mixamorig' },
+export const MODELS = {
+  t1: { file: 't1.glb', name: 'Alex' },
+  f1: { file: 'f1.glb', name: 'Maya' },
+  m2: { file: 'm2.glb', name: 'Jordan' },
+  f2: { file: 'f2.glb', name: 'Lin' },
 };
 const crowd = [];
 let RIG = null;
@@ -80,7 +84,8 @@ export const peopleReady = (async () => {
   const L = new GLTFLoader(), base = './data/people/';
   const [anims, ...g] = await Promise.all([fetch(base + 'anims.json').then(r => r.json()), ...Object.values(MODELS).map(m => L.loadAsync(base + m.file))]);
   RIG = {};
-  Object.keys(MODELS).forEach((k, i) => { RIG[k] = { scene: g[i].scene, clips: Object.fromEntries(anims[k].map(c => [c.name, THREE.AnimationClip.parse(c)])) }; });
+  // The students are bound in an A-pose; turn them to the Soldier's T-pose the clips expect.
+  Object.keys(MODELS).forEach((k, i) => { matchRest(g[i].scene, anims.rest); RIG[k] = { scene: g[i].scene, clips: Object.fromEntries(anims[k].map(c => [c.name, THREE.AnimationClip.parse(c)])) }; });
   for (const p of crowd) rig(p);
 })().catch(e => console.warn('people models unavailable', e));
 
@@ -90,17 +95,16 @@ export function dropPerson(p) {
   const r = p.userData.rig; if (r) { r.mixer.stopAllAction(); r.mixer.uncacheRoot(r.m); }
 }
 
-const WHITE = new THREE.Color('#ffffff');
 function rig(p) {
-  const u = p.userData, M = MODELS[u.model], R = RIG[u.model];
+  const u = p.userData, R = RIG[u.model];
   if (!R || u.rig) return;
   const shadow = u.body.children.some(o => o.isMesh && o.castShadow);
   u.body.traverse(o => { if (o.isMesh && !isIn(o, u.umbrella)) o.visible = false; });
-  const m = SU.clone(R.scene); m.rotation.y = M.yaw;
+  const m = SU.clone(R.scene); m.rotation.y = Math.PI; // the students face +Z, people walk toward -Z
   const mats = {};
   m.traverse(o => {
     if (!o.isMesh) return;
-    if (M.hide?.includes(o.name)) { o.visible = false; return; }
+    if (u.statue && o.material.alphaTest > 0) { o.visible = false; return; } // hair cards and lashes need their texture
     o.material = u.statue ?? o.material.clone(); mats[o.name] = o.material;
     o.castShadow = shadow || !!u.statue; o.frustumCulled = false;
   });
@@ -108,44 +112,12 @@ function rig(p) {
   const mixer = new THREE.AnimationMixer(m), act = {};
   for (const [n, c] of Object.entries(R.clips)) { act[n] = mixer.clipAction(c); act[n].play(); act[n].setEffectiveWeight(n === 'Idle' ? 1 : 0); }
   mixer.update(Math.random() * 2);
-  const b = n => m.getObjectByName(M.pre + n);
+  const b = n => m.getObjectByName('mixamorig' + n);
   u.rig = { m, mixer, act, mats, w: { Idle: 1, Walk: 0, Run: 0 },
     arm: ['Left', 'Right'].map(s => [b(s + 'Arm'), b(s + 'ForeArm'), b(s + 'Hand')]),
     leg: ['Left', 'Right'].map(s => [b(s + 'UpLeg'), b(s + 'Leg'), b(s + 'Foot')]) };
-  if (M.hair) addHair(m, b('Head'), mats, u.statue);
-  if (!u.statue) setLook(p, u.look);
-}
-// The sample model only ships with a hat, so give it a short haircut instead of a bald head.
-const hairGeo = (() => {
-  const g = new THREE.SphereGeometry(0.114, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.6);
-  const pos = g.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i), z = pos.getZ(i);
-    if (z > 0 && y < 0.035) pos.setY(i, Math.max(y, 0.035 - z * 0.05)); // keep the forehead clear
-  }
-  g.scale(1, 0.98, 1.1); g.translate(0, 0.088, -0.012); g.computeVertexNormals(); return g;
-})();
-function addHair(m, head, mats, statue) {
-  if (!head) return;
-  m.updateMatrixWorld(true);
-  const k = m.getWorldScale(_a).x / head.getWorldScale(_b).x;
-  const mat = statue ?? new THREE.MeshStandardMaterial({ color: '#2a1d16', roughness: 0.75 });
-  const h = new THREE.Mesh(hairGeo, mat); h.scale.setScalar(k); h.castShadow = true; h.frustumCulled = false;
-  head.add(h); mats.__hair = mat;
 }
 const isIn = (o, g) => { for (; o; o = o.parent) if (o === g) return true; return false; };
-
-function lookRig(p, look) {
-  const u = p.userData, m = u.rig.mats;
-  if (u.model === 'rpm') {
-    const solid = (k, c) => { const x = m[k]; if (!x) return; x.map = null; x.color.set(c); x.roughness = 0.9; x.needsUpdate = true; };
-    solid('Wolf3D_Outfit_Top', look.top); solid('Wolf3D_Outfit_Bottom', look.bottom);
-    const sk = new THREE.Color(look.skin).lerp(WHITE, 0.25);
-    for (const k of ['Wolf3D_Head', 'Wolf3D_Body']) m[k]?.color.copy(sk);
-    m.Wolf3D_Beard?.color.set(look.hair).lerp(WHITE, 0.15);
-    m.__hair?.color.set(look.hair);
-  }
-}
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _e = new THREE.Euler();
 function aim(bone, child, rx, rz, body) {
@@ -191,9 +163,12 @@ export function finishPeople() {
 }
 
 export function setLook(p, look) {
-  p.userData.look = { ...look };
-  if (p.userData.rig) lookRig(p, look);
-  const m = p.userData.mats;
+  const u = p.userData; u.look = { ...look };
+  if (u.model && MODELS[look.who] && look.who !== u.model) {
+    if (u.rig) { u.rig.mixer.stopAllAction(); u.rig.mixer.uncacheRoot(u.rig.m); u.body.remove(u.rig.m); u.rig = null; }
+    u.model = look.who; if (RIG) rig(p);
+  }
+  const m = u.mats;
   m.top.color.set(look.top); m.bottom.color.set(look.bottom); m.skin.color.set(look.skin); m.hair.color.set(look.hair);
   if (m.front) { m.front.map?.dispose(); m.front.map = chestTex(look.top); m.front.needsUpdate = true; }
 }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { loadWorld, buildWorld, snowUniform } from './world.js';
 import { makeSky, ithacaParts, ithacaDate } from './sky.js';
 import { makeHistory } from './history.js';
-import { makePerson, setLook, animatePerson, LOOK_OPTS, randomLook, finishPeople, dropPerson } from './character.js';
+import { makePerson, setLook, animatePerson, MODELS, randomLook, finishPeople, dropPerson } from './character.js';
 import { makeTower } from './tower.js';
 import { Audio } from './audio.js';
 import { makeCornell } from './cornell.js';
@@ -53,7 +53,7 @@ const audio = new Audio();
 
 // ---------- state ----------
 const look = Object.assign(randomLook(), store.look || {});
-const player = makePerson(look, { model: 'rpm' }); scene.add(player);
+const player = makePerson(look, { model: look.who }); scene.add(player);
 const P = { pos: player.position, vy: 0, yaw: 0, heading: 0, speed: 0, mode: 'walk', grounded: true, onTower: false, flyV: new THREE.Vector3() };
 const cam = { view: 0, side: 1, fp: false, yaw: 0, pitch: 0.28, dist: 6, target: new THREE.Vector3(), dragging: false, lastDrag: -10 };
 const keys = new Set();
@@ -274,11 +274,9 @@ syncSet();
 function openLook() {
   closePanels(); $('lookPanel').hidden = false;
   const sw = $('swatches'); sw.innerHTML = '';
-  for (const [k, cols] of Object.entries(LOOK_OPTS)) {
-    const row = document.createElement('div'); row.className = 'sw-row';
-    row.innerHTML = `<span>${{ top: 'Top', bottom: 'Pants', skin: 'Skin', hair: 'Hair' }[k]}</span><div class="sw"></div>`;
-    for (const c of cols) { const b = document.createElement('button'); b.style.background = c; b.title = c; b.classList.toggle('on', look[k] === c); b.onclick = () => { look[k] = c; setLook(player, look); store.look = look; save(); openLook(); }; row.lastChild.appendChild(b); }
-    sw.appendChild(row);
+  for (const [k, m] of Object.entries(MODELS)) {
+    const b = document.createElement('button'); b.className = 'who'; b.textContent = m.name; b.classList.toggle('on', look.who === k);
+    b.onclick = () => { look.who = k; setLook(player, look); store.look = look; save(); openLook(); }; sw.appendChild(b);
   }
 }
 $('lookRandom').onclick = () => { Object.assign(look, randomLook()); setLook(player, look); store.look = look; save(); openLook(); };
