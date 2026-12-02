@@ -37,7 +37,7 @@ const settings = Object.assign({ q: softGPU || touch ? 'low' : 'ultra', labels: 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 60000);
 const canBloom = !!(gl.getExtension('EXT_color_buffer_half_float') || gl.getExtension('EXT_color_buffer_float'));
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: touch ? 0 : 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: !touch && renderer.extensions.has('EXT_color_buffer_float') ? 4 : 0 }));
 composer.addPass(new RenderPass(scene, camera));
 const ao = new GTAOPass(scene, camera, 1, 1);
 ao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.6, thickness: 1.6, scale: 1.15, samples: 12, screenSpaceRadius: false });
