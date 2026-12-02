@@ -34,7 +34,7 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
   render();
   const check = id => {
     if (done.has(id)) return; done.add(id); store.bucket = [...done]; save(); render();
-    toast(`Bucket list ${done.size}/${LIST.length}: ${LIST.find(e => e[0] === id)[1]}`);
+    dispatchEvent(new CustomEvent('bucket', { detail: { n: done.size, of: LIST.length, text: LIST.find(e => e[0] === id)[1] } }));
   };
   const place = n => PLACES.find(p => p.name === n);
   const dist = (p, x = P.pos.x, z = P.pos.z) => p ? Math.hypot(x - p.x, z - p.z) : Infinity;
@@ -242,5 +242,5 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
     if (wx.snowGround && ground && P.mode === 'walk' && !P.onTower && slope() > 0.09) return ['Sled down this hill', () => startSled(false)];
     return null;
   }
-  return { statues, get concert() { return concertT > 0; }, update, prompt, check, stepSled, throwBall, launch, setHooks: h => { hooks = h; }, get sledding() { return !!sled; }, stopSled, get racing() { return !!race; }, stopDash: () => race && stopDash('Campus Dash cancelled: no teleporting') };
+  return { statues, get concert() { return concertT > 0; }, update, prompt, check, stepSled, throwBall, launch, setHooks: h => { hooks = h; }, get sledding() { return !!sled; }, stopSled, get racing() { return !!race; }, get raceTarget() { return race ? DASH[race.i] : null; }, stopDash: () => race && stopDash('Campus Dash cancelled: no teleporting') };
 }

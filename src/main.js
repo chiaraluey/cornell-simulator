@@ -319,6 +319,7 @@ addEventListener('keydown', e => {
   if (k === 'y') { settings.north = !settings.north; syncSet(); toast(settings.north ? 'Minimap north-up' : 'Minimap follows you'); }
   if (k === '`') { settings.fps = !settings.fps; syncSet(); }
   if (k === 'h') { if ($('setPanel').hidden) openHelp(); else closePanels(); }
+  if (k === 'p') photo();
   if (k === 'e') interact();
   if (k === 'g') C.throwBall();
   if (k === 'u') { umbOff = !umbOff; toast(umbOff ? 'Umbrella away' : 'Umbrella out when it rains'); }
@@ -461,7 +462,57 @@ function updatePlace() {
   if (!name) name = P.pos.x < -700 ? 'Ithaca' : 'Cornell University';
   if (P.mode === 'fly') sub = `${Math.round((P.pos.y - W.groundAt(P.pos.x, P.pos.z)) * 3.28)} ft up`;
   $('placeName').textContent = name; $('placeSub').textContent = sub;
+  if (P.mode !== 'fly' && sub && sub !== 'Near' && sub !== 'On the roof' && name !== lastArrive) {
+    lastArrive = name; const now = performance.now();
+    if ((arrived.get(name) ?? -1e9) < now - 90000) {
+      arrived.set(name, now); const a = $('arrive');
+      a.querySelector('.arrive-name').textContent = name; a.querySelector('.arrive-sub').textContent = sub;
+      a.classList.remove('on'); void a.offsetWidth; a.classList.add('on');
+    }
+  }
 }
+let lastArrive = null; const arrived = new Map();
+
+// ---------- compass ----------
+const compass = (() => {
+  const strip = $('compassStrip'), items = [];
+  const add = (cls, text, x, z, b) => { const el = document.createElement('div'); el.className = 'cp ' + cls; el.textContent = text; strip.appendChild(el); const it = { el, x, z, b }; items.push(it); return it; };
+  ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].forEach((t, i) => add('card' + (i % 2 ? ' minor' : ''), t, null, null, i * Math.PI / 4));
+  add('lm', 'McGraw Tower', tower.x, tower.z);
+  for (const n of ['Arts Quad', 'Libe Slope', 'Beebe Lake', 'Collegetown', 'The Commons', 'Engineering Quad', 'Ag Quad']) { const p = PLACES.find(q => q.name === n); if (p) add('lm', n, p.x, p.z); }
+  const goal = add('lm goal', '', 0, 0); return { items, goal };
+})();
+const _cd = new THREE.Vector3();
+function updateCompass() {
+  const w = $('compass').clientWidth; camera.getWorldDirection(_cd);
+  const head = Math.atan2(_cd.x, -_cd.z), tgt = C.raceTarget;
+  compass.goal.el.textContent = tgt ? tgt.name : ''; if (tgt) { compass.goal.x = tgt.x; compass.goal.z = tgt.z; }
+  for (const it of compass.items) {
+    if (it === compass.goal && !tgt) { it.el.style.display = 'none'; continue; }
+    const b = it.b ?? Math.atan2(it.x - camera.position.x, -(it.z - camera.position.z));
+    let d = b - head; d = Math.atan2(Math.sin(d), Math.cos(d));
+    const far = it.b === undefined && Math.hypot(it.x - P.pos.x, it.z - P.pos.z) < 40;
+    if (Math.abs(d) > 1.3 || far) { it.el.style.display = 'none'; continue; }
+    it.el.style.display = ''; it.el.style.transform = `translateX(${(w / 2 + d / 1.3 * w / 2).toFixed(1)}px) translateX(-50%)`;
+  }
+}
+
+// ---------- photo mode and bucket-list stamps ----------
+let photoReq = false;
+function photo() { if (started) photoReq = true; }
+function savePhoto() {
+  photoReq = false;
+  canvas.toBlob(b => {
+    if (!b) return; const a = document.createElement('a'); a.href = URL.createObjectURL(b);
+    a.download = `cornell-${$('placeName').textContent.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  });
+  const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); toast('Photo saved to your downloads');
+}
+$('photoBtn').onclick = photo;
+addEventListener('bucket', e => {
+  const st = $('stamp'); $('stampN').textContent = `${e.detail.n}/${e.detail.of}`; $('stampT').textContent = e.detail.text;
+  st.classList.remove('on'); void st.offsetWidth; st.classList.add('on'); if (audio.ctx) { audio.bell(784, audio.ctx.currentTime, 0.2); audio.bell(1175, audio.ctx.currentTime + 0.18, 0.18); }
+});
 
 // ---------- player physics ----------
 const fwd = new THREE.Vector3(), right = new THREE.Vector3(), mv = new THREE.Vector3();
@@ -577,6 +628,7 @@ function loop(now) {
   snowUniform.value += ((wx.snowGround ? 1 : 0) - snowUniform.value) * Math.min(1, dt * 0.8);
   if ((treeT -= dt) < 0) { treeT = 0.4; W.trees.update(camera.position, hi ? (P.mode === 'fly' ? 3200 : 1800) : (P.mode === 'fly' ? 1600 : 650)); }
   if (frame % 2 === 0) updateLabels();
+  if (started) updateCompass();
   if (frame % 15 === 0 && started) { updatePlace(); updatePrompt(); drawMini(); store.pos = P.onTower ? null : [P.pos.x, P.pos.y, P.pos.z]; if (frame % 300 === 0) save(); }
   else if (frame % 3 === 0 && started) drawMini();
   if (frame % 30 === 0 || wx.dirty) {
@@ -593,6 +645,7 @@ function loop(now) {
   fpsN++; if ((fpsT += dt) > 0.5) { if (settings.fps) $('fps').textContent = Math.round(fpsN / fpsT) + ' fps'; fpsN = 0; fpsT = 0; }
   finishPeople();
   if (hi && canBloom) composer.render(); else renderer.render(scene, camera);
+  if (photoReq) savePhoto();
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
