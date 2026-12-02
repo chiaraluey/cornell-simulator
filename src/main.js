@@ -66,13 +66,14 @@ const grade = new ShaderPass({
     }`,
 });
 composer.addPass(grade);
+const sizeAO = () => { const r = renderer.getPixelRatio(); if (ao.enabled) ao.setSize(innerWidth * r, innerHeight * r); else ao.setSize(1, 1); }; // free AO buffers when off
 function applyQuality() {
   const hi = settings.q !== 'low'; ao.enabled = settings.q === 'ultra';
   renderer.setPixelRatio(Math.min(devicePixelRatio, hi ? 1.75 : 1) * (softGPU ? 0.6 : 1));
-  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setPixelRatio(renderer.getPixelRatio()); sizeAO();
   renderer.shadowMap.enabled = hi; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
 }
-function resize() { renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight); ao.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+function resize() { renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight); sizeAO(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize);
 applyQuality(); resize();
 const sky = makeSky(scene, renderer);
