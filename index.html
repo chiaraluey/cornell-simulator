@@ -48,13 +48,14 @@
     <button class="ib" id="setBtn" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
   </div>
   <div class="clock" id="clock"></div>
+  <div class="fps" id="fps" hidden></div>
   <div class="modes" id="modes">
     <button data-m="walk" class="on"><kbd>1</kbd>Walk</button>
     <button data-m="bike"><kbd>2</kbd>Bike</button>
     <button data-m="fly"><kbd>3</kbd>Fly</button>
   </div>
   <canvas class="minimap" id="minimap" width="360" height="360" title="Map (M)"></canvas>
-  <div class="keys" id="keys"><kbd>WASD</kbd> move <kbd>Shift</kbd> run <kbd>Space</kbd> jump <kbd>G</kbd> snowball <kbd>U</kbd> umbrella <kbd>/</kbd> search <kbd>M</kbd> map <kbd>B</kbd> bucket list</div>
+  <div class="keys" id="keys"><kbd>E</kbd> interact <kbd>B</kbd> bucket list <kbd>H</kbd> all controls</div>
   <div id="bubbles"></div>
   <div class="talk" id="talk" hidden><div class="talk-h"><b id="talkName"></b><span id="talkSub"></span></div><p id="talkLine"></p><div class="talk-opts" id="talkOpts"></div></div>
   <div class="prompt" id="prompt" hidden><kbd>E</kbd><span id="promptText"></span></div>
@@ -86,13 +87,36 @@
   <label class="row"><input type="checkbox" id="snowGround"> Snow on the ground</label>
 </div>
 
-<div class="panel side" id="setPanel" hidden>
+<div class="panel side set" id="setPanel" hidden>
   <h3>Settings</h3>
-  <div class="row between"><span>Graphics</span><span class="seg small" id="qSeg"><button data-q="low">Low</button><button data-q="high">High</button></span></div>
-  <label class="row"><input type="checkbox" id="labelsOn" checked> Building labels</label>
-  <label class="row"><input type="checkbox" id="npcOn" checked> Students walking</label>
-  <label class="row"><input type="checkbox" id="soundOn" checked> Sound</label>
-  <p class="muted small">Data: © OpenStreetMap contributors (ODbL) · USGS 3DEP LiDAR and elevation · USDA NAIP aerial imagery. Unofficial, not affiliated with Cornell University.</p>
+  <nav class="tabs" id="setTabs"><button data-t="controls" class="on">Controls</button><button data-t="fun">Fun mode</button><button data-t="display">Display</button></nav>
+  <section data-t="controls"><div class="keylist" id="keyList"></div></section>
+  <section data-t="fun" hidden>
+    <label class="row"><input type="checkbox" id="funMoon"> Moon gravity <span class="muted">jump way higher</span></label>
+    <label class="row"><input type="checkbox" id="funFast"> Super speed <span class="muted">3x walk and bike</span></label>
+    <label class="row"><input type="checkbox" id="funGiant"> Giant <span class="muted">tower over campus</span></label>
+  </section>
+  <section data-t="display" hidden>
+    <div class="row between"><span>Graphics</span><span class="seg small" id="qSeg"><button data-q="low">Low</button><button data-q="high">High</button></span></div>
+    <div class="row between"><span>Field of view</span><input type="range" id="fov" min="45" max="90" step="1"></div>
+    <label class="row"><input type="checkbox" id="labelsOn" checked> Building labels</label>
+    <label class="row"><input type="checkbox" id="npcOn" checked> Students walking</label>
+    <label class="row"><input type="checkbox" id="northOn"> Minimap north-up</label>
+    <label class="row"><input type="checkbox" id="fpsOn"> Show FPS</label>
+    <label class="row"><input type="checkbox" id="soundOn" checked> Sound</label>
+    <p class="muted small">Data: © OpenStreetMap contributors (ODbL) · USGS 3DEP LiDAR and elevation · USDA NAIP aerial imagery. Unofficial, not affiliated with Cornell University.</p>
+  </section>
+</div>
+
+<div class="panel welcome" id="welcome" hidden>
+  <p class="eyebrow">Welcome to Cornell</p>
+  <h2>You're at the foot of McGraw Tower</h2>
+  <ol>
+    <li><kbd>WASD</kbd> to walk, drag to look around, <kbd>Shift</kbd> to run.</li>
+    <li>Walk up to anything glowing or any student and press <kbd>E</kbd>.</li>
+    <li>Press <kbd>B</kbd> for the Cornell bucket list, <kbd>M</kbd> for the map, <kbd>H</kbd> for all controls.</li>
+  </ol>
+  <div class="row between"><button class="btn" id="welcomeKeys">All controls</button><button class="btn solid" id="welcomeGo">Start exploring</button></div>
 </div>
 
 <div class="panel look" id="lookPanel" hidden>

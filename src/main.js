@@ -31,7 +31,7 @@ const softGPU = /swiftshader|llvmpipe|software/i.test(gpu);
 let store = {};
 try { store = JSON.parse(localStorage.getItem('cornellsim') || '{}') || {}; } catch { }
 const save = () => { try { localStorage.setItem('cornellsim', JSON.stringify(store)); } catch { } };
-const settings = Object.assign({ q: softGPU || touch ? 'low' : 'high', labels: true, npc: true, sound: true }, store.settings || {});
+const settings = Object.assign({ q: softGPU || touch ? 'low' : 'high', labels: true, npc: true, sound: true, fov: 60, north: false, fps: false, moon: false, fast: false, giant: false }, store.settings || {});
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 60000);
 const canBloom = !!(gl.getExtension('EXT_color_buffer_half_float') || gl.getExtension('EXT_color_buffer_float'));
@@ -55,7 +55,7 @@ const audio = new Audio();
 const look = Object.assign(randomLook(), store.look || {});
 const player = makePerson(look, { model: 'rpm' }); scene.add(player);
 const P = { pos: player.position, vy: 0, yaw: 0, heading: 0, speed: 0, mode: 'walk', grounded: true, onTower: false, flyV: new THREE.Vector3() };
-const cam = { yaw: 0, pitch: 0.28, dist: 6, target: new THREE.Vector3(), dragging: false, lastDrag: -10 };
+const cam = { view: 0, side: 1, fp: false, yaw: 0, pitch: 0.28, dist: 6, target: new THREE.Vector3(), dragging: false, lastDrag: -10 };
 const keys = new Set();
 let W = null, tower = null, started = false, titleT = 0;
 const timeS = { real: true, min: 720, dayOff: 0 };
@@ -154,12 +154,13 @@ const fade = (fn) => { $('fade').classList.add('on'); setTimeout(() => { fn(); $
 function start() {
   if (started) return; started = true; audio.unlock(settings.sound);
   fade(() => { title.classList.add('off'); $('hud').hidden = false; $('lookPanel').hidden = true; });
+  if (!store.welcomed) { store.welcomed = true; save(); setTimeout(() => { $('welcome').hidden = false; }, 600); return; }
   toast(`${touch ? 'Drag to look, stick to move.' : 'WASD to move, Shift to run.'} Ithaca right now: ${wx.live ? Math.round(wx.live.t) + '°F, ' + wx.live.label.toLowerCase() : WXN[wx.kind].toLowerCase()}. Open the bucket list (B) for Cornell things to do.`);
 }
 $('menu').addEventListener('click', e => { const a = e.target.closest('button')?.dataset.act; if (a === 'play') start(); if (a === 'look') openLook(); });
 
 // ---------- panels ----------
-const panels = ['searchPanel', 'timePanel', 'setPanel', 'lookPanel', 'bucketPanel'];
+const panels = ['searchPanel', 'timePanel', 'setPanel', 'lookPanel', 'bucketPanel', 'welcome'];
 const closePanels = except => panels.forEach(p => { if (p !== except) $(p).hidden = true; });
 const toggle = id => { const h = !$(id).hidden; closePanels(); $(id).hidden = h; return !h; };
 $('searchBtn').onclick = () => { if (toggle('searchPanel')) { $('q').value = ''; doSearch(); $('q').focus(); } };
@@ -246,11 +247,26 @@ fetchWx(); setInterval(fetchWx, 15 * 60000);
 
 // settings
 const qBtns = [...$('qSeg').children];
-const syncSet = () => { qBtns.forEach(b => b.classList.toggle('on', b.dataset.q === settings.q)); $('labelsOn').checked = settings.labels; $('npcOn').checked = settings.npc; $('soundOn').checked = settings.sound; store.settings = settings; save(); };
+const syncSet = () => { qBtns.forEach(b => b.classList.toggle('on', b.dataset.q === settings.q)); $('labelsOn').checked = settings.labels; $('npcOn').checked = settings.npc; $('soundOn').checked = settings.sound; $('fov').value = settings.fov; $('northOn').checked = settings.north; $('fpsOn').checked = settings.fps; $('fps').hidden = !settings.fps;
+  $('funMoon').checked = settings.moon; $('funFast').checked = settings.fast; $('funGiant').checked = settings.giant; player.scale.setScalar(settings.giant ? 3 : 1);
+  camera.fov = settings.fov; camera.updateProjectionMatrix(); store.settings = settings; save(); };
 $('qSeg').onclick = e => { if (!e.target.dataset.q) return; settings.q = e.target.dataset.q; applyQuality(); syncNPCs(); syncSet(); };
 $('labelsOn').onchange = e => { settings.labels = e.target.checked; syncSet(); };
 $('npcOn').onchange = e => { settings.npc = e.target.checked; syncNPCs(); syncSet(); };
 $('soundOn').onchange = e => { settings.sound = e.target.checked; audio.enable(settings.sound); syncSet(); };
+for (const [id, k] of [['northOn', 'north'], ['fpsOn', 'fps'], ['funMoon', 'moon'], ['funFast', 'fast'], ['funGiant', 'giant']]) $(id).onchange = e => { settings[k] = e.target.checked; syncSet(); };
+$('fov').oninput = e => { settings.fov = +e.target.value; syncSet(); };
+const setTab = t => { for (const b of $('setTabs').children) b.classList.toggle('on', b.dataset.t === t); for (const sec of $('setPanel').querySelectorAll('section')) sec.hidden = sec.dataset.t !== t; };
+$('setTabs').onclick = e => { const t = e.target.dataset.t; if (t) setTab(t); };
+const KEYS = [['Move', [['Forward', 'W'], ['Back', 'S'], ['Left', 'A'], ['Right', 'D'], ['Run', 'Shift'], ['Jump', 'Space'], ['Walk / bike / fly', '1 2 3']]],
+  ['Do things', [['Talk, climb, play, sled', 'E'], ['Throw a snowball', 'G'], ['Umbrella', 'U']]],
+  ['Camera', [['Next view', 'F'], ['Swap shoulder', 'Q'], ['First person', 'V'], ['Look around', 'Drag'], ['Zoom', 'Scroll']]],
+  ['World', [['Search places', '/'], ['Open map', 'M'], ['Minimap north-up', 'Y'], ['Time and weather', 'T'], ['Bucket list', 'B'], ['Show FPS', '`'], ['This help', 'H']]],
+  ['Flying', [['Up', 'Space'], ['Down', 'Q'], ['Fast', 'Shift']]]];
+$('keyList').innerHTML = KEYS.map(([h, rows]) => `<h4>${h}</h4>` + rows.map(([a, k]) => `<div><span>${a}</span><kbd>${k}</kbd></div>`).join('')).join('');
+const openHelp = () => { closePanels(); $('setPanel').hidden = false; setTab('controls'); };
+$('welcomeKeys').onclick = () => { $('welcome').hidden = true; openHelp(); };
+$('welcomeGo').onclick = () => { $('welcome').hidden = true; };
 syncSet();
 
 // character
@@ -276,9 +292,9 @@ function setMode(m) {
   if (P.onTower) { tower.leave(P, true); P.onTower = false; }
   P.mode = m; modeBtns.forEach(b => b.classList.toggle('on', b.dataset.m === m));
   if (m === 'fly') { P.vy = 0; P.pos.y += 3; cam.dist = 16; cam.pitch = 0.35; } else { cam.dist = m === 'bike' ? 8 : 6; P.heading = P.yaw; }
-  $('keys').innerHTML = m === 'fly' ? '<kbd>WASD</kbd> fly <kbd>Space</kbd> up <kbd>Q</kbd> down <kbd>Shift</kbd> fast <kbd>/</kbd> search <kbd>M</kbd> map <kbd>B</kbd> bucket list'
-    : m === 'bike' ? '<kbd>W</kbd> pedal <kbd>S</kbd> brake <kbd>A D</kbd> steer <kbd>Space</kbd> hop <kbd>/</kbd> search <kbd>M</kbd> map <kbd>B</kbd> bucket list'
-      : '<kbd>WASD</kbd> move <kbd>Shift</kbd> run <kbd>Space</kbd> jump <kbd>G</kbd> snowball <kbd>U</kbd> umbrella <kbd>/</kbd> search <kbd>M</kbd> map <kbd>B</kbd> bucket list';
+  $('keys').innerHTML = m === 'fly' ? '<kbd>Space</kbd> up <kbd>Q</kbd> down <kbd>Shift</kbd> fast <kbd>H</kbd> all controls'
+    : m === 'bike' ? '<kbd>W</kbd> pedal <kbd>S</kbd> brake <kbd>A D</kbd> steer <kbd>H</kbd> all controls'
+      : '<kbd>E</kbd> interact <kbd>B</kbd> bucket list <kbd>H</kbd> all controls';
 }
 $('modes').onclick = e => { const m = e.target.closest('button')?.dataset.m; if (m) setMode(m); };
 
@@ -294,7 +310,13 @@ addEventListener('keydown', e => {
   if (k === 'm') { toggleMap(); return; }
   if (k === 't') { toggle('timePanel'); return; }
   if (k === 'b') toggle('bucketPanel');
-  if (k === '1') setMode('walk'); if (k === '2') setMode('bike'); if (k === '3' || k === 'f') setMode(P.mode === 'fly' && k === 'f' ? 'walk' : 'fly');
+  if (k === '1') setMode('walk'); if (k === '2') setMode('bike'); if (k === '3') setMode('fly');
+  if (k === 'f') { cam.fp = false; cam.view = (cam.view + 1) % 3; cam.dist = [6, 13, 3.2][cam.view] * (P.mode === 'fly' ? 2.6 : 1); toast(['Standard view', 'Wide view', 'Over the shoulder'][cam.view]); }
+  if (k === 'q' && P.mode !== 'fly') { cam.side *= -1; }
+  if (k === 'v') { cam.fp = !cam.fp; toast(cam.fp ? 'First person' : 'Third person'); }
+  if (k === 'y') { settings.north = !settings.north; syncSet(); toast(settings.north ? 'Minimap north-up' : 'Minimap follows you'); }
+  if (k === '`') { settings.fps = !settings.fps; syncSet(); }
+  if (k === 'h') { if ($('setPanel').hidden) openHelp(); else closePanels(); }
   if (k === 'e') interact();
   if (k === 'g') C.throwBall();
   if (k === 'u') { umbOff = !umbOff; toast(umbOff ? 'Umbrella away' : 'Umbrella out when it rains'); }
@@ -354,15 +376,16 @@ function drawMini() {
   const S = mm.width, span = P.mode === 'fly' ? 900 : 320, sx = mapImg.width / (ix1 - ix0), sz = mapImg.height / (iz1 - iz0);
   mctx.save(); mctx.clearRect(0, 0, S, S); mctx.beginPath(); mctx.arc(S / 2, S / 2, S / 2, 0, 7); mctx.clip();
   mctx.fillStyle = '#4a5a4e'; mctx.fillRect(0, 0, S, S);
-  mctx.translate(S / 2, S / 2); mctx.rotate(cam.yaw); const k = S / span;
+  const ry = settings.north ? 0 : cam.yaw;
+  mctx.translate(S / 2, S / 2); mctx.rotate(ry); const k = S / span;
   mctx.drawImage(mapImg, (P.pos.x - ix0) * sx - span / 2 * sx, (P.pos.z - iz0) * sz - span / 2 * sz, span * sx, span * sz, -S / 2, -S / 2, S, S);
   mctx.fillStyle = '#fff'; mctx.font = '600 20px "Public Sans", system-ui'; mctx.textAlign = 'center'; mctx.shadowColor = '#000'; mctx.shadowBlur = 6;
   const nx = (tower.x - P.pos.x) * k, nz = (tower.z - P.pos.z) * k;
   if (Math.hypot(nx, nz) < S / 2 - 12) { mctx.fillStyle = '#b31b1b'; mctx.beginPath(); mctx.arc(nx, nz, 7, 0, 7); mctx.fill(); }
   for (const n of npcs) if (n.root.visible) { const x = (n.root.position.x - P.pos.x) * k, z = (n.root.position.z - P.pos.z) * k; mctx.fillStyle = 'rgba(255,255,255,.7)'; mctx.fillRect(x - 2, z - 2, 4, 4); }
-  mctx.rotate(-cam.yaw);
-  mctx.fillStyle = '#fff'; mctx.fillText('N', Math.sin(cam.yaw) * -(S / 2 - 18), -Math.cos(cam.yaw) * (S / 2 - 18) + 7);
-  mctx.rotate(-(P.yaw - cam.yaw)); mctx.fillStyle = '#b31b1b'; mctx.strokeStyle = '#fff'; mctx.lineWidth = 3;
+  mctx.rotate(-ry);
+  mctx.fillStyle = '#fff'; mctx.fillText('N', Math.sin(ry) * -(S / 2 - 18), -Math.cos(ry) * (S / 2 - 18) + 7);
+  mctx.rotate(-(P.yaw - ry)); mctx.fillStyle = '#b31b1b'; mctx.strokeStyle = '#fff'; mctx.lineWidth = 3;
   mctx.beginPath(); mctx.moveTo(0, -14); mctx.lineTo(10, 11); mctx.lineTo(0, 5); mctx.lineTo(-10, 11); mctx.closePath(); mctx.stroke(); mctx.fill();
   mctx.restore();
 }
@@ -456,18 +479,18 @@ function stepPlayer(dt) {
   } else if (P.mode === 'bike') {
     const steer = -inR * dt * (1.9 - Math.min(1, P.speed / 14) * 0.8);
     P.heading += steer * (P.speed > 0.2 ? 1 : 0.6);
-    const target = inF > 0 ? (run ? 16 : 10) * inF : 0;
+    const target = inF > 0 ? (run ? 16 : 10) * inF * (settings.fast ? 2.5 : 1) : 0;
     if (inF < 0) P.speed = Math.max(0, P.speed - dt * 12); else P.speed += (target - P.speed) * (1 - Math.exp(-dt * (target > P.speed ? 0.9 : 0.5)));
     // gravity on slopes
     const ahead = W.terrain.at(P.pos.x - Math.sin(P.heading) * 2, P.pos.z - Math.cos(P.heading) * 2) - W.terrain.at(P.pos.x, P.pos.z);
-    P.speed = Math.max(0, Math.min(22, P.speed - ahead * dt * 2.2));
+    P.speed = Math.max(0, Math.min(settings.fast ? 50 : 22, P.speed - ahead * dt * 2.2));
     P.pos.x -= Math.sin(P.heading) * P.speed * dt; P.pos.z -= Math.cos(P.heading) * P.speed * dt;
     P.yaw = P.heading;
     if (performance.now() - cam.lastDrag > 1200) cam.yaw += (angDiff(P.heading, cam.yaw)) * (1 - Math.exp(-dt * 2.5));
   } else if (C.sledding) C.stepSled(dt, inF, inR);
   else {
     mv.set(0, 0, 0).addScaledVector(fwd, inF).addScaledVector(right, inR); if (mv.lengthSq() > 1) mv.normalize();
-    const sp = (run ? 10 : 4.6) * (P.onTower ? 0.5 : 1), want = mv.length() * sp;
+    const sp = (run ? 10 : 4.6) * (P.onTower ? 0.5 : 1) * (settings.fast ? 3 : 1) * (settings.giant ? 2 : 1), want = mv.length() * sp;
     P.speed += (want - P.speed) * (1 - Math.exp(-dt * 10));
     if (mv.lengthSq() > 0.001) { const ty = Math.atan2(-mv.x, -mv.z); P.yaw += angDiff(ty, P.yaw) * (1 - Math.exp(-dt * 12)); P.pos.x += mv.x / mv.length() * P.speed * dt; P.pos.z += mv.z / mv.length() * P.speed * dt; }
   }
@@ -475,8 +498,8 @@ function stepPlayer(dt) {
     if (P.onTower) tower.clamp(P.pos);
     else W.collide(P.pos, P.mode === 'bike' ? 0.6 : 0.35, P.pos.y);
     const g = P.onTower ? tower.floorY : W.groundAt(P.pos.x, P.pos.z, P.pos.y + 0.01);
-    if (P.grounded && keys.has(' ') && !C.sledding) { P.vy = P.mode === 'bike' ? 4.5 : 5.2; P.grounded = false; }
-    P.vy -= 20 * dt; P.pos.y += P.vy * dt;
+    if (P.grounded && keys.has(' ') && !C.sledding) { P.vy = (P.mode === 'bike' ? 4.5 : 5.2) * (settings.giant ? 1.6 : 1); P.grounded = false; }
+    P.vy -= (settings.moon ? 3.2 : 20) * dt; P.pos.y += P.vy * dt;
     if (P.pos.y <= g + 0.02 || (P.grounded && P.pos.y - g < 0.6 && P.vy <= 0)) { P.pos.y = g; P.vy = 0; P.grounded = true; } else if (P.pos.y > g + 0.6) P.grounded = false;
   }
   const B = W.world.outer; P.pos.x = Math.max(B[0] + 50, Math.min(B[1] - 50, P.pos.x)); P.pos.z = Math.max(B[2] + 50, Math.min(B[3] - 50, P.pos.z));
@@ -490,10 +513,15 @@ const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI;
 // ---------- camera ----------
 const camDir = new THREE.Vector3(), tmp = new THREE.Vector3();
 function updateCamera(dt) {
-  cam.target.lerp(tmp.set(P.pos.x, P.pos.y + (P.mode === 'fly' ? 1.2 : 1.55), P.pos.z), started ? 1 - Math.exp(-dt * 14) : 1);
+  const gs = settings.giant ? 3 : 1, sh = cam.view === 2 && P.mode !== 'fly' && !cam.fp ? 0.55 * cam.side * gs : 0;
+  cam.target.lerp(tmp.set(P.pos.x + Math.cos(cam.yaw) * sh, P.pos.y + (P.mode === 'fly' ? 1.2 : 1.55) * gs, P.pos.z - Math.sin(cam.yaw) * sh), started ? 1 - Math.exp(-dt * 14) : 1);
   const cp = Math.cos(cam.pitch);
   camDir.set(Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp);
-  let d = cam.dist;
+  if (cam.fp && P.mode !== 'fly' && !P.onTower) {
+    camera.position.set(P.pos.x - Math.sin(P.yaw) * 0.18 * gs, P.pos.y + 1.66 * gs, P.pos.z - Math.cos(P.yaw) * 0.18 * gs);
+    camera.lookAt(tmp.copy(camera.position).addScaledVector(camDir, -10)); player.visible = false; cam.cur = 0.8; return;
+  }
+  let d = cam.dist * gs;
   for (let t = 0.8; t < d; t += Math.max(0.6, d / 14)) {
     tmp.copy(cam.target).addScaledVector(camDir, t);
     const b = W.buildingAt(tmp.x, tmp.z);
@@ -514,7 +542,7 @@ S = makePeople({ scene, camera, P, npcs, PLACES, toast, wx, C, player, timeMin: 
 const hist = makeHistory({ PLACES, P, statues: C.statues });
 C.setHooks({ targets: () => npcs, onNpcHit: n => S.hit(n) });
 sky.onFlash(() => audio.thunder());
-let last = performance.now(), acc = 0, frame = 0, lastHour = -1, treeT = 0;
+let fpsN = 0, fpsT = 0, last = performance.now(), acc = 0, frame = 0, lastHour = -1, treeT = 0;
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; frame++;
   const date = simDate(), parts = ithacaParts(date);
@@ -554,6 +582,7 @@ function loop(now) {
     lastHour = hr;
   }
   audio.update(P.mode === 'fly' ? P.speed : 0);
+  fpsN++; if ((fpsT += dt) > 0.5) { if (settings.fps) $('fps').textContent = Math.round(fpsN / fpsT) + ' fps'; fpsN = 0; fpsT = 0; }
   finishPeople();
   if (hi && canBloom) composer.render(); else renderer.render(scene, camera);
   requestAnimationFrame(loop);
