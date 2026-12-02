@@ -200,12 +200,12 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
   const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
   const gateR = p => p.b ? Math.min(40, Math.hypot(p.b.maxx - p.b.minx, p.b.maxz - p.b.minz) / 2 + 6) : 16;
   const ding = () => { if (audio.ctx) audio.bell(988, audio.ctx.currentTime, 0.25); };
-  const startDash = () => { race = { i: 0, t: 0 }; gate.visible = true; ding(); toast(`Campus Dash: reach ${DASH.length} checkpoints. First: ${DASH[0].name}!`); };
+  const startDash = () => { race = { i: 0, t: 0, t0: performance.now() }; gate.visible = true; ding(); toast(`Campus Dash: reach ${DASH.length} checkpoints. First: ${DASH[0].name}!`); };
   const stopDash = msg => { race = null; gate.visible = false; raceEl.hidden = true; if (msg) toast(msg); };
   function stepDash(dt) {
     if (!race) return;
     if (P.mode === 'fly') return stopDash('Campus Dash cancelled: no flying allowed');
-    race.t += dt;
+    race.t = (performance.now() - race.t0) / 1000;
     const c = DASH[race.i], r = gateR(c);
     gate.scale.set(r, 1, r); gate.position.set(c.x, P.pos.y, c.z); gate.material.opacity = 0.18 + Math.sin(race.t * 4) * 0.06;
     raceEl.hidden = false;
