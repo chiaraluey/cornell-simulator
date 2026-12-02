@@ -91,7 +91,7 @@ export function addSnow(mat, flatOnly = true, detail = false) {
 
 // facade atlas cell = one bay x one floor; alpha = wall (tinted by vertex colour) vs glass/trim (untinted)
 function facadeTextures(style) {
-  const C = 128, N = C * 8;
+  const C = 128, N = C * 8, extra = {};
   const mk = lit => {
     const cv = document.createElement('canvas'); cv.width = cv.height = N;
     const g = cv.getContext('2d');
@@ -128,16 +128,33 @@ function facadeTextures(style) {
         trim('#3c4448', x + 26, y + 30, 12, 70); trim('#3c4448', x + 90, y + 30, 12, 70);
       }
     }
-    if (!lit) { // alpha mask: wall = opaque white areas
+    if (!lit) { // alpha mask: wall = opaque white areas; also derive relief (normal) and gloss (roughness) maps
       const im = g.getImageData(0, 0, N, N), d = im.data;
-      for (let k = 0; k < d.length; k += 4) { d[k + 3] = d[k] > 200 && Math.abs(d[k] - d[k + 2]) < 5 ? 255 : 160; }
+      const nc = document.createElement('canvas'), rc = document.createElement('canvas'); nc.width = nc.height = rc.width = rc.height = N;
+      const ni = nc.getContext('2d').createImageData(N, N), nd = ni.data, ri = rc.getContext('2d').createImageData(N, N), rd = ri.data;
+      const H = (x, y) => { const k = (((y + N) % N) * N + (x + N) % N) * 4; return (d[k] + d[k + 1] + d[k + 2]) / 765; };
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const k = (y * N + x) * 4, dx = (H(x + 1, y) - H(x - 1, y)) * 3, dy = (H(x, y + 1) - H(x, y - 1)) * 3, l = Math.hypot(dx, dy, 1);
+        nd[k] = (-dx / l * 0.5 + 0.5) * 255; nd[k + 1] = (dy / l * 0.5 + 0.5) * 255; nd[k + 2] = (0.5 / l + 0.5) * 255; nd[k + 3] = 255;
+        const wall = d[k] > 200 && Math.abs(d[k] - d[k + 2]) < 5, lum = H(x, y);
+        rd[k] = rd[k + 1] = rd[k + 2] = wall ? 235 : lum < 0.45 ? 22 : 190; rd[k + 3] = 255;
+      }
+      nc.getContext('2d').putImageData(ni, 0, 0); rc.getContext('2d').putImageData(ri, 0, 0);
+      const hs = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+      for (let k = 0; k < d.length; k += 4) {
+        const wall = d[k] > 200 && Math.abs(d[k] - d[k + 2]) < 5; d[k + 3] = wall ? 255 : 160;
+        if (wall) { const i = k >> 2, x = i % N, y = (i / N) | 0, f = 0.84 + 0.1 * hs(x >> 4, y >> 4) + 0.06 * hs(x >> 1, y >> 1); d[k] *= f; d[k + 1] *= f; d[k + 2] *= f; }
+      }
       g.putImageData(im, 0, 0);
+      const tx = c => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
+      extra.normal = tx(nc); extra.rough = tx(rc);
     }
     const t = new THREE.CanvasTexture(cv);
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace; t.premultiplyAlpha = false;
     return t;
   };
-  return { map: mk(false), lit: mk(true) };
+  const map = mk(false);
+  return { map, lit: mk(true), normal: extra.normal, rough: extra.rough };
 }
 const tintByMask = mat => {
   const prev = mat.onBeforeCompile;
@@ -205,7 +222,7 @@ export function buildWorld(scene, data, opts) {
 
   // ------------ buildings ------------
   const STY = ['stone', 'brick', 'modern', 'house'];
-  const wallMats = STY.map(st => { const fac = facadeTextures(st); return tintByMask(addSnow(new THREE.MeshStandardMaterial({ map: fac.map, vertexColors: true, side: THREE.DoubleSide, roughness: st === 'modern' ? 0.55 : 0.88, metalness: st === 'modern' ? 0.15 : 0, emissiveMap: fac.lit, emissive: new THREE.Color('#ffd9a0'), emissiveIntensity: 0 }), true)); });
+  const wallMats = STY.map(st => { const fac = facadeTextures(st); return tintByMask(addSnow(new THREE.MeshStandardMaterial({ map: fac.map, normalMap: fac.normal, normalScale: new THREE.Vector2(1.2, 1.2), roughnessMap: fac.rough, vertexColors: true, side: THREE.DoubleSide, roughness: st === 'modern' ? 0.8 : 1, envMapIntensity: 1.2, metalness: st === 'modern' ? 0.15 : 0, emissiveMap: fac.lit, emissive: new THREE.Color('#ffd9a0'), emissiveIntensity: 0 }), true)); });
   const wallMat = { set emissiveIntensity(v) { wallMats.forEach(m => m.emissiveIntensity = v); } };
   const roofMat = addSnow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), true, true);
   const WA = STY.map(() => ({ p: [], n: [], u: [], c: [] })), rp = [], rc = [];
@@ -288,6 +305,13 @@ export function buildWorld(scene, data, opts) {
   }
   const walls = new THREE.Group();
   WA.forEach((A, k) => {
+    for (let t = 0; t < A.p.length; t += 9) { // wind every wall triangle to face its outward normal so lighting/AO see the lit side
+      const P = A.p, e1x = P[t + 3] - P[t], e1z = P[t + 5] - P[t + 2], e2x = P[t + 6] - P[t], e2z = P[t + 8] - P[t + 2], e1y = P[t + 4] - P[t + 1], e2y = P[t + 7] - P[t + 1];
+      const fx = e1y * e2z - e1z * e2y, fz = e1x * e2y - e1y * e2x;
+      if (fx * A.n[t] + fz * A.n[t + 2] >= 0) continue;
+      const sw = (arr, n, i) => { for (let j = 0; j < n; j++) { const q = arr[i + n + j]; arr[i + n + j] = arr[i + 2 * n + j]; arr[i + 2 * n + j] = q; } };
+      sw(A.p, 3, t); sw(A.n, 3, t); sw(A.c, 3, t); sw(A.u, 2, t / 9 * 6);
+    }
     const wg = new THREE.BufferGeometry();
     wg.setAttribute('position', new THREE.Float32BufferAttribute(A.p, 3));
     wg.setAttribute('normal', new THREE.Float32BufferAttribute(A.n, 3));

@@ -12,6 +12,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -31,21 +33,46 @@ const softGPU = /swiftshader|llvmpipe|software/i.test(gpu);
 let store = {};
 try { store = JSON.parse(localStorage.getItem('cornellsim') || '{}') || {}; } catch { }
 const save = () => { try { localStorage.setItem('cornellsim', JSON.stringify(store)); } catch { } };
-const settings = Object.assign({ q: softGPU || touch ? 'low' : 'high', labels: true, npc: true, sound: true, fov: 60, north: false, fps: false, moon: false, fast: false, giant: false }, store.settings || {});
+const settings = Object.assign({ q: softGPU || touch ? 'low' : 'ultra', labels: true, npc: true, sound: true, fov: 60, north: false, fps: false, moon: false, fast: false, giant: false }, store.settings || {});
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 60000);
 const canBloom = !!(gl.getExtension('EXT_color_buffer_half_float') || gl.getExtension('EXT_color_buffer_float'));
-const composer = new EffectComposer(renderer);
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: touch ? 0 : 4 }));
 composer.addPass(new RenderPass(scene, camera));
+const ao = new GTAOPass(scene, camera, 1, 1);
+ao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.6, thickness: 1.6, scale: 1.15, samples: 12, screenSpaceRadius: false });
+ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+ao.normalMaterial.side = THREE.DoubleSide;
+composer.addPass(ao);
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.55, 0.85);
 composer.addPass(bloom); composer.addPass(new OutputPass());
+// Film look: gentle S-curve, teal shadows and warm highlights, lens fringing, vignette and grain.
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, t: { value: 0 }, night: { value: 0 }, wet: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float t, night, wet; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec2 d = vUv - 0.5; float r2 = dot(d, d);
+      vec2 o = d * r2 * 0.012;
+      vec3 c = vec3(texture2D(tDiffuse, vUv + o).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - o).b);
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, 1.12 - 0.12 * night - 0.1 * wet);
+      c = mix(c, c * c * (3.0 - 2.0 * c), 0.32);
+      c += mix(vec3(-0.012, 0.004, 0.022), vec3(0.03, 0.012, -0.018), smoothstep(0.15, 0.85, l)) * (1.0 - 0.5 * night);
+      c *= 1.0 - 0.42 * pow(r2 * 2.2, 1.35);
+      c += (h(vUv * 1024.0 + fract(t) * 91.7) - 0.5) * (0.022 + 0.02 * night);
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }`,
+});
+composer.addPass(grade);
 function applyQuality() {
-  const hi = settings.q === 'high';
+  const hi = settings.q !== 'low'; ao.enabled = settings.q === 'ultra';
   renderer.setPixelRatio(Math.min(devicePixelRatio, hi ? 1.75 : 1) * (softGPU ? 0.6 : 1));
   composer.setPixelRatio(renderer.getPixelRatio());
   renderer.shadowMap.enabled = hi; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
 }
-function resize() { renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+function resize() { renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight); ao.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize);
 applyQuality(); resize();
 const sky = makeSky(scene, renderer);
@@ -121,7 +148,7 @@ function placeNPC(n) {
   n.v = 1.1 + Math.random() * 0.5; n.root.visible = true; n.side = (Math.random() - 0.5) * 1.6;
 }
 function syncNPCs() {
-  const want = settings.npc ? (settings.q === 'high' ? 34 : 14) : 0;
+  const want = settings.npc ? (settings.q !== 'low' ? 34 : 14) : 0;
   while (npcs.length < want) { const root = makePerson(randomLook(), { logo: false }); root.traverse(o => o.castShadow = false); scene.add(root); const n = { root }; placeNPC(n); npcs.push(n); }
   while (npcs.length > want) {
     const gone = npcs.pop(); S?.release(gone); const r = gone.root; scene.remove(r); dropPerson(r);
@@ -599,7 +626,7 @@ S = makePeople({ scene, camera, P, npcs, PLACES, toast, wx, C, player, timeMin: 
 const hist = makeHistory({ PLACES, P, statues: C.statues });
 C.setHooks({ targets: () => npcs, onNpcHit: n => S.hit(n) });
 sky.onFlash(() => audio.thunder());
-let fpsN = 0, fpsT = 0, last = performance.now(), acc = 0, frame = 0, lastHour = -1, treeT = 0;
+let fpsN = 0, fpsT = 0, last = performance.now(), acc = 0, frame = 0, lastHour = -1, treeT = 0, slow = 0;
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; frame++;
   const date = simDate(), parts = ithacaParts(date);
@@ -616,13 +643,15 @@ function loop(now) {
   hist.update(dt, started && !P.onTower && P.mode !== 'fly');
   document.body.classList.toggle('talking', S.open);
   const focus = started ? P.pos : tmp.set(tower.x, tower.baseY, tower.z);
-  const hi = settings.q === 'high', ext = P.mode === 'fly' ? 420 : 110;
+  const hi = settings.q !== 'low', ext = P.mode === 'fly' ? 420 : 110;
   const sc = sky.sun.shadow.camera; if (sc.right !== ext) { sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix(); }
   sky.update(date, wx.kind, focus); sky.tickPrecip(dt, camera.position);
   W.wallMat.emissiveIntensity = sky.state.night * 1.4;
   lamps.update(sky.state.night);
   lantern.position.set(P.pos.x, P.pos.y + 3.2, P.pos.z); lantern.intensity = started && P.mode !== 'fly' ? sky.state.night * 60 : 0;
   bloom.strength = 0.12 + 0.55 * sky.state.night;
+  grade.uniforms.t.value = now / 1000; grade.uniforms.night.value = sky.state.night; grade.uniforms.wet.value = wx.kind === 'rain' || wx.kind === 'storm' ? 1 : 0;
+  const sm = settings.q === 'ultra' ? 4096 : 2048; if (sky.sun.shadow.mapSize.x !== sm) { sky.sun.shadow.mapSize.setScalar(sm); sky.sun.shadow.map?.dispose(); sky.sun.shadow.map = null; }
   snowUniform.value += ((wx.snowGround ? 1 : 0) - snowUniform.value) * Math.min(1, dt * 0.8);
   if ((treeT -= dt) < 0) { treeT = 0.4; W.trees.update(camera.position, hi ? (P.mode === 'fly' ? 3200 : 1800) : (P.mode === 'fly' ? 1600 : 650)); }
   if (frame % 2 === 0) updateLabels();
@@ -640,7 +669,11 @@ function loop(now) {
     lastHour = hr;
   }
   audio.update(P.mode === 'fly' ? P.speed : 0);
-  fpsN++; if ((fpsT += dt) > 0.5) { if (settings.fps) $('fps').textContent = Math.round(fpsN / fpsT) + ' fps'; fpsN = 0; fpsT = 0; }
+  fpsN++; if ((fpsT += dt) > 0.5) {
+    const f = fpsN / fpsT; if (settings.fps) $('fps').textContent = Math.round(f) + ' fps'; fpsN = 0; fpsT = 0;
+    slow = settings.q === 'ultra' && started && !softGPU && f < 28 ? slow + 1 : 0;
+    if (slow > 10) { slow = 0; settings.q = 'high'; applyQuality(); syncSet(); toast('Graphics set to High to keep things smooth'); }
+  }
   finishPeople();
   if (hi && canBloom) composer.render(); else renderer.render(scene, camera);
   if (photoReq) savePhoto();
@@ -650,4 +683,4 @@ requestAnimationFrame(loop);
 if (new URLSearchParams(location.search).has('play')) start();
 const panelBtn = { searchBtn: 'searchPanel', timeBtn: 'timePanel', lookBtn: 'lookPanel', bucketBtn: 'bucketPanel', setBtn: 'setPanel' };
 new MutationObserver(() => { for (const [b, p] of Object.entries(panelBtn)) $(b).classList.toggle('on', !$(p).hidden); }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
-window.__sim = { get S() { return S; }, npcs, C, wx, sky, camera, lamps, get frame() { return frame; }, P, cam, W, tower, setMode, go, PLACES, renderer, start, timeS, setWx };
+window.__sim = { get S() { return S; }, ao, grade, npcs, C, wx, sky, camera, lamps, get frame() { return frame; }, P, cam, W, tower, setMode, go, PLACES, renderer, start, timeS, setWx };

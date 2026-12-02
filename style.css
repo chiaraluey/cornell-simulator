@@ -262,3 +262,48 @@ kbd.cap, .prompt kbd, .talk-opts kbd, .welcome kbd { display: inline-grid; place
 .w-go { border: 0; padding: 12px 22px; border-radius: 999px; background: var(--carn); color: #fff; font: 700 14px var(--ui); cursor: pointer; box-shadow: 0 6px 16px rgb(179 27 27 / .35); transition: transform .15s, background .15s; }
 .w-go:hover { background: #c4221f; transform: translateY(-1px); }
 @media (max-width: 560px) { .w-grid { grid-template-columns: 1fr 1fr 1fr; } .w-item { padding: 12px 4px; } .welcome-card { padding: 22px 18px 18px; } .welcome-card h2 { font-size: 28px; } .compass { width: 64vw; } .stamp { right: 50%; transform: translateX(50%); } }
+
+/* ---------- tech HUD theme ---------- */
+:root {
+  --ui: "Space Grotesk", system-ui, sans-serif; --disp: "Rajdhani", "Space Grotesk", sans-serif; --serif: var(--disp); --mono: "JetBrains Mono", ui-monospace, monospace;
+  --bg: rgb(8 12 18 / .62); --bg2: #0b1118; --faint: rgb(200 225 255 / .14); --ink: #eef4fa; --mut: rgb(214 228 242 / .62);
+  --red: #e0262b; --red2: #ff3b3f; --cyan: #5fe1ff;
+  --paper: rgb(9 13 19 / .8); --paper2: rgb(255 255 255 / .06); --ink2: #eef4fa; --ink3: rgb(214 228 242 / .62); --rule: rgb(200 225 255 / .14); --carn: #e0262b;
+  --glass: blur(14px) saturate(140%);
+  --cut: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  --shadow: 0 0 0 1px rgb(200 225 255 / .08) inset, 0 10px 30px rgb(0 0 0 / .45);
+}
+.hud-tr, .clock, .modes, .panel, .toast, .hist, .talk, .race, .welcome-card, .stamp p, .fps, .lbl.big, .bubble { backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass); }
+.hist, .talk, .welcome-card, .panel, .race { color: var(--ink); border: 1px solid var(--rule); clip-path: var(--cut); border-radius: 0; }
+.title { background: linear-gradient(90deg, rgb(4 7 11 / .86), rgb(4 7 11 / .4) 55%, rgb(4 7 11 / .05)); }
+.title h1 { font: 700 clamp(50px, 8.5vw, 116px)/.86 var(--disp); text-transform: uppercase; letter-spacing: .02em; }
+.title h1 span { font-style: normal; font-weight: 600; color: transparent; -webkit-text-stroke: 1.5px rgb(238 244 250 / .92); }
+.title-sub, .hist-p, .talk p, .w-lede { font-family: var(--ui); color: rgb(225 235 245 / .86); }
+.eyebrow, .place span, .lbl.area, .tabs button, .keylist h4, .w-kicker, .w-try b, .hist-band, .arrive span, .sw-row > span, .w-item b { font-family: var(--disp); font-weight: 700; letter-spacing: .22em; text-transform: uppercase; }
+.place b { font: 700 30px/1 var(--disp); text-transform: uppercase; letter-spacing: .04em; }
+.panel h3, .talk-h b, .hist-t, .welcome-card h2, .stamp-ring b, .arrive b { font-family: var(--disp); font-style: normal; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.btn, .w-go, .w-link, .modes button, .seg button, .talk-opts button, #swatches .who, .prompt, .toast { font-family: var(--disp); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; }
+.btn { border-radius: 0; clip-path: var(--cut); background: rgb(255 255 255 / .06); border-color: rgb(200 225 255 / .28); font-size: 15px; }
+.btn.solid, .w-go { background: linear-gradient(135deg, #ff3b3f, #b8141a); border-color: transparent; clip-path: var(--cut); border-radius: 0; color: #fff; }
+.btn.solid:hover, .w-go:hover { background: linear-gradient(135deg, #ff5357, #d01b21); }
+.modes, .hud-tr { border-radius: 0; clip-path: var(--cut); }
+.modes button { font-size: 15px; }
+.modes button.on { background: linear-gradient(rgb(255 59 63 / 0), rgb(255 59 63 / .24)); }
+.modes button.on::after, .ib.on::after, .tabs button.on::after { box-shadow: 0 0 10px var(--red2); }
+.clock, .fps { border-radius: 0; font-family: var(--mono); letter-spacing: .04em; }
+.lbl { font-family: var(--ui); }
+.lbl.big { font: 700 13.5px var(--disp); text-transform: uppercase; letter-spacing: .08em; background: rgb(8 12 18 / .62); border-left-color: var(--red2); }
+.hist-k { font: 600 11.5px var(--mono); font-style: normal; color: var(--cyan); letter-spacing: .06em; text-transform: uppercase; }
+.talk-opts button, .w-item, .w-try span { background: rgb(255 255 255 / .05); border-color: var(--rule); color: var(--ink); border-radius: 0; }
+.talk-opts button:hover { background: rgb(255 59 63 / .18); border-color: rgb(255 59 63 / .6); }
+kbd, kbd.cap, .prompt kbd, .talk-opts kbd, .welcome kbd { color: var(--ink); background: rgb(255 255 255 / .08); border: 1px solid rgb(200 225 255 / .35); box-shadow: 0 0 10px rgb(95 225 255 / .14); border-radius: 3px; font-family: var(--mono); }
+.prompt { font-size: 18px; }
+.toast { border-radius: 0; clip-path: var(--cut); color: var(--ink); font-size: 14.5px; }
+.bubble { background: rgb(9 13 19 / .82); color: var(--ink); border: 1px solid var(--rule); border-radius: 0; font-family: var(--ui); }
+.bubble::after { border-top-color: rgb(9 13 19 / .82); }
+.stamp-ring { background: radial-gradient(circle, rgb(9 13 19 / .94) 62%, rgb(9 13 19 / .82)); color: var(--ink); }
+.cp.lm::before, .w-mouse::before { background: var(--ink); }
+.minimap { border-color: rgb(8 12 18 / .85); outline-color: rgb(95 225 255 / .35); box-shadow: 0 0 0 6px rgb(8 12 18 / .35), 0 0 30px rgb(95 225 255 / .12); }
+.welcome-card h2 { font-size: 42px; line-height: 1; }
+input[type=checkbox]:checked, .seg button.on { background: var(--red); box-shadow: 0 0 12px rgb(255 59 63 / .4); }
+.seg, .days button, .search input, .search li, #swatches .who, .keylist kbd { border-radius: 0; }
