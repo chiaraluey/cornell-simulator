@@ -419,10 +419,14 @@ const v3 = new THREE.Vector3();
 function updateLabels() {
   const show = settings.labels && started;
   const range = P.mode === 'fly' ? 1400 : 380, cands = [];
+  v3.set(P.pos.x, P.pos.y + 1, P.pos.z).project(camera);
+  const px = (v3.x + 1) / 2 * innerWidth, py = (1 - v3.y) / 2 * innerHeight, pw = Math.max(90, innerHeight / Math.max(1, cam.cur ?? cam.dist) * 0.9);
   if (show) for (const l of LBL) {
     const d = Math.hypot(l.x - camera.position.x, l.z - camera.position.z);
     if (d > (l.big ? range * 1.6 : l.area ? range * 2 : P.mode === 'fly' ? 250 : range) || d < 8) continue;
     v3.set(l.x, l.y, l.z).project(camera); if (v3.z > 1 || Math.abs(v3.x) > 1.05 || Math.abs(v3.y) > 1.05) continue;
+    const sx = (v3.x + 1) / 2 * innerWidth, sy = (1 - v3.y) / 2 * innerHeight;
+    if (player.visible && Math.abs(sx - px) < pw && Math.abs(sy - py) < pw * 1.4) continue;
     cands.push({ l, d, sx: (v3.x + 1) / 2 * innerWidth, sy: (1 - v3.y) / 2 * innerHeight, pr: d * (l.big ? 0.4 : l.area ? 0.6 : 1) });
   }
   cands.sort((a, b) => a.pr - b.pr);

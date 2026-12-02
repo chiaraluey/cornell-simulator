@@ -71,7 +71,7 @@ export function makePerson(look, { logo = true, bike = false, real = true, model
 // The box person above stays as the fallback while they load, and its limb groups remain the
 // pose API: other modules set arms[i].rotation.x and finishPeople() aims the real bones to match.
 const MODELS = {
-  rpm: { file: 'readyplayer.me.glb', yaw: 0, pre: '', hide: ['Wolf3D_Headwear'] },
+  rpm: { file: 'readyplayer.me.glb', yaw: 0, pre: '', hide: ['Wolf3D_Headwear'], hair: true },
   mich: { file: 'Michelle.glb', yaw: Math.PI, pre: 'mixamorig' },
 };
 const crowd = [];
@@ -112,7 +112,26 @@ function rig(p) {
   u.rig = { m, mixer, act, mats, w: { Idle: 1, Walk: 0, Run: 0 },
     arm: ['Left', 'Right'].map(s => [b(s + 'Arm'), b(s + 'ForeArm'), b(s + 'Hand')]),
     leg: ['Left', 'Right'].map(s => [b(s + 'UpLeg'), b(s + 'Leg'), b(s + 'Foot')]) };
+  if (M.hair) addHair(m, b('Head'), mats, u.statue);
   if (!u.statue) setLook(p, u.look);
+}
+// The sample model only ships with a hat, so give it a short haircut instead of a bald head.
+const hairGeo = (() => {
+  const g = new THREE.SphereGeometry(0.114, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.6);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i), z = pos.getZ(i);
+    if (z > 0 && y < 0.035) pos.setY(i, Math.max(y, 0.035 - z * 0.05)); // keep the forehead clear
+  }
+  g.scale(1, 0.98, 1.1); g.translate(0, 0.088, -0.012); g.computeVertexNormals(); return g;
+})();
+function addHair(m, head, mats, statue) {
+  if (!head) return;
+  m.updateMatrixWorld(true);
+  const k = m.getWorldScale(_a).x / head.getWorldScale(_b).x;
+  const mat = statue ?? new THREE.MeshStandardMaterial({ color: '#2a1d16', roughness: 0.75 });
+  const h = new THREE.Mesh(hairGeo, mat); h.scale.setScalar(k); h.castShadow = true; h.frustumCulled = false;
+  head.add(h); mats.__hair = mat;
 }
 const isIn = (o, g) => { for (; o; o = o.parent) if (o === g) return true; return false; };
 
@@ -124,6 +143,7 @@ function lookRig(p, look) {
     const sk = new THREE.Color(look.skin).lerp(WHITE, 0.25);
     for (const k of ['Wolf3D_Head', 'Wolf3D_Body']) m[k]?.color.copy(sk);
     m.Wolf3D_Beard?.color.set(look.hair).lerp(WHITE, 0.15);
+    m.__hair?.color.set(look.hair);
   }
 }
 
