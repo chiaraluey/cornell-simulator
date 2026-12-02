@@ -92,7 +92,12 @@ export const peopleReady = (async () => {
 // Forget a person removed from the scene so its model and animation state can be freed.
 export function dropPerson(p) {
   const i = crowd.indexOf(p); if (i >= 0) crowd.splice(i, 1);
-  const r = p.userData.rig; if (r) { r.mixer.stopAllAction(); r.mixer.uncacheRoot(r.m); }
+  const r = p.userData.rig; if (r) freeRig(p.userData);
+}
+function freeRig(u) {
+  const r = u.rig; r.mixer.stopAllAction(); r.mixer.uncacheRoot(r.m); u.body.remove(r.m);
+  r.m.traverse(o => { if (o.isSkinnedMesh) o.skeleton.dispose(); if (o.isMesh && o.material !== u.statue) o.material.dispose(); });
+  u.rig = null;
 }
 
 function rig(p) {
@@ -165,7 +170,7 @@ export function finishPeople() {
 export function setLook(p, look) {
   const u = p.userData; u.look = { ...look };
   if (u.model && MODELS[look.who] && look.who !== u.model) {
-    if (u.rig) { u.rig.mixer.stopAllAction(); u.rig.mixer.uncacheRoot(u.rig.m); u.body.remove(u.rig.m); u.rig = null; }
+    if (u.rig) freeRig(u);
     u.model = look.who; if (RIG) rig(p);
   }
   const m = u.mats;
