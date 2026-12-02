@@ -491,7 +491,7 @@ function updateCompass() {
     if (it === compass.goal && !tgt) { it.el.style.display = 'none'; continue; }
     const b = it.b ?? Math.atan2(it.x - camera.position.x, -(it.z - camera.position.z));
     let d = b - head; d = Math.atan2(Math.sin(d), Math.cos(d));
-    const far = it.b === undefined && Math.hypot(it.x - P.pos.x, it.z - P.pos.z) < 40;
+    const far = it.b === undefined && it !== compass.goal && Math.hypot(it.x - P.pos.x, it.z - P.pos.z) < 40;
     if (Math.abs(d) > 1.3 || far) { it.el.style.display = 'none'; continue; }
     it.el.style.display = ''; it.el.style.transform = `translateX(${(w / 2 + d / 1.3 * w / 2).toFixed(1)}px) translateX(-50%)`;
   }
