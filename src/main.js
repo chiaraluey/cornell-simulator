@@ -518,9 +518,11 @@ function updateCamera(dt) {
   const cp = Math.cos(cam.pitch);
   camDir.set(Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp);
   if (cam.fp && P.mode !== 'fly' && !P.onTower) {
-    camera.position.set(P.pos.x - Math.sin(P.yaw) * 0.18 * gs, P.pos.y + 1.66 * gs, P.pos.z - Math.cos(P.yaw) * 0.18 * gs);
+    if (camera.near !== 0.05) { camera.near = 0.05; camera.updateProjectionMatrix(); }
+    camera.position.set(P.pos.x, P.pos.y + 1.66 * gs, P.pos.z);
     camera.lookAt(tmp.copy(camera.position).addScaledVector(camDir, -10)); player.visible = false; cam.cur = 0.8; return;
   }
+  if (camera.near !== 0.3) { camera.near = 0.3; camera.updateProjectionMatrix(); }
   let d = cam.dist * gs;
   for (let t = 0.8; t < d; t += Math.max(0.6, d / 14)) {
     tmp.copy(cam.target).addScaledVector(camDir, t);
