@@ -329,6 +329,7 @@ export function buildWorld(scene, data, opts) {
         const sx = 1.6 + hash(b.id + k) * 3.2, sz = 1.4 + hash(b.id * 3 + k) * 2.6, sy = 1.1 + hash(b.id * 5 + k) * 1.8;
         if (![[bx - sx, bz - sz], [bx + sx, bz - sz], [bx + sx, bz + sz], [bx - sx, bz + sz]].every(([x, z]) => inRing(x, z))) continue;
         const y0 = hAt([bx, bz]), y1 = y0 + sy, cc = rcol.clone().setRGB(0.42, 0.43, 0.44).multiplyScalar(0.85 + 0.3 * hx);
+        (rec.units ||= []).push({ x: bx, z: bz, sx, sz, y: y1, y0 });
         const A_ = [bx - sx, bz - sz], B_ = [bx + sx, bz - sz], C_ = [bx + sx, bz + sz], D_ = [bx - sx, bz + sz];
         quad([A_[0], y1, A_[1]], [B_[0], y1, B_[1]], [C_[0], y1, C_[1]], [D_[0], y1, D_[1]], [0, 1, 0], cc);
         for (const [p, q, n] of [[A_, B_, [0, 0, -1]], [B_, C_, [1, 0, 0]], [C_, D_, [0, 0, 1]], [D_, A_, [-1, 0, 0]]])
@@ -463,6 +464,7 @@ export function buildWorld(scene, data, opts) {
       if (x < b.minx || x > b.maxx || z < b.minz || z > b.maxz) continue;
       const top = roofAt(b, x, z);
       if (yRef >= top - 1.3 && top > y && inside(b.ring, x, z)) y = top;
+      if (b.units) for (const u of b.units) if (Math.abs(x - u.x) < u.sx && Math.abs(z - u.z) < u.sz && yRef >= u.y - 1.3 && u.y > y) y = u.y;
     }
     for (const s of extraSurfaces) if (Math.hypot(x - s.x, z - s.z) < s.r && yRef >= s.y - 1.3 && s.y > y) y = s.y;
     return y;
@@ -471,6 +473,11 @@ export function buildWorld(scene, data, opts) {
     for (let iter = 0; iter < 2; iter++) for (const i of near(p.x, p.z)) {
       const b = blds[i];
       if (p.x < b.minx - r || p.x > b.maxx + r || p.z < b.minz - r || p.z > b.maxz + r) continue;
+      if (b.units) for (const u of b.units) { // rooftop plant is solid
+        if (yFeet >= u.y - 0.6 || yFeet < u.y0 - 1) continue;
+        const ox = u.sx + r - Math.abs(p.x - u.x), oz = u.sz + r - Math.abs(p.z - u.z);
+        if (ox > 0 && oz > 0) { if (ox < oz) p.x += Math.sign(p.x - u.x || 1) * ox; else p.z += Math.sign(p.z - u.z || 1) * oz; }
+      }
       if (yFeet >= roofAt(b, p.x, p.z) - 0.6 || yFeet < b.base - 3) continue;
       const ins = inside(b.ring, p.x, p.z);
       let bd = 1e9, bx = 0, bz = 0;
