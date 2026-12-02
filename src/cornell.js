@@ -20,6 +20,7 @@ const LIST = [
   ['hill', 'Sled down a hill that is not Libe Slope'],
   ['friend', 'Make a friend and walk across campus together'],
   ['fight', 'Start a snowball fight with another student'],
+  ['dash', 'Finish the Campus Dash from Ho Plaza'],
 ];
 const CONCERTS = [465, 790, 1080]; // 7:45 am, 1:10 pm, 6:00 pm
 
@@ -189,7 +190,34 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
     }
   }
 
+  // ---- Campus Dash: timed checkpoint race from Ho Plaza around central campus
+  const DASH = ['Arts Quad', 'Suspension Bridge', 'Willard Straight Hall', 'Libe Slope', 'Ho Plaza'].map(place).filter(Boolean);
+  const raceEl = document.getElementById('race');
+  const gate = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 90, 40, 1, true),
+    new THREE.MeshBasicMaterial({ color: '#e0312b', transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, fog: false }));
+  gate.visible = false; scene.add(gate);
+  let race = null;
+  const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+  const gateR = p => p.b ? Math.min(40, Math.hypot(p.b.maxx - p.b.minx, p.b.maxz - p.b.minz) / 2 + 6) : 16;
+  const ding = () => { if (audio.ctx) audio.bell(988, audio.ctx.currentTime, 0.25); };
+  const startDash = () => { race = { i: 0, t: 0 }; gate.visible = true; ding(); toast(`Campus Dash: reach ${DASH.length} checkpoints. First: ${DASH[0].name}!`); };
+  const stopDash = msg => { race = null; gate.visible = false; raceEl.hidden = true; if (msg) toast(msg); };
+  function stepDash(dt) {
+    if (!race) return;
+    if (P.mode === 'fly') return stopDash('Campus Dash cancelled: no flying allowed');
+    race.t += dt;
+    const c = DASH[race.i], r = gateR(c);
+    gate.scale.set(r, 1, r); gate.position.set(c.x, P.pos.y, c.z); gate.material.opacity = 0.18 + Math.sin(race.t * 4) * 0.06;
+    raceEl.hidden = false;
+    raceEl.innerHTML = `<b>${fmt(race.t)}</b><span>${race.i + 1}/${DASH.length} · ${c.name} · ${Math.round(dist(c))} m</span>${store.dash ? `<i>Best ${fmt(store.dash)}</i>` : ''}`;
+    if (dist(c) > r) return;
+    ding(); if (++race.i < DASH.length) { toast(`Checkpoint! Next: ${DASH[race.i].name}`); return; }
+    const best = !store.dash || race.t < store.dash; if (best) { store.dash = race.t; save(); }
+    check('dash'); stopDash(`Campus Dash finished in ${fmt(race.t)}${best ? ', a new personal best!' : ''}`);
+  }
+
   function update(dt, min, started) {
+    stepDash(dt);
     tickStatues(dt, min); tickTD(dt); tickBalls(dt);
     if (started && P.mode === 'walk' && player.userData.umbrella.visible && (wx.kind === 'rain' || wx.kind === 'storm') && dist(HP) < 60) check('umbrella');
     if (coneT > 0 && (coneT -= dt) <= 0) cone.visible = false;
@@ -208,10 +236,11 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
     const ground = P.mode !== 'fly' && P.grounded;
     if (mid && ground && statues.some(s => dist({ x: s.home[0], z: s.home[1] }) < 7)) return ['Wait for midnight on the Arts Quad', () => { setTime(0); toast('Legend says the statues walk the painted footprints at midnight to shake hands'); }];
     if (LS && ground && P.mode === 'walk' && dist(LS) < 60) return ['Grab a dining-hall tray and sled down Libe Slope', () => startSled(true)];
+    if (!race && DASH.length && ground && P.mode !== 'fly' && dist(HP) < 20) return ['Start the Campus Dash race', startDash];
     if (TD && ground && dist(TD.root.position) < 4) return ['High-five Touchdown', () => { TD.wave = 2; toast('Touchdown, the Big Red bear, gives you a high five'); check('touchdown'); }];
     if (S && ground && dist(S) < Math.hypot(S.b.maxx - S.b.minx, S.b.maxz - S.b.minz) / 2 + 8) return ['Get a cone of Bear Tracks at the Cornell Dairy Bar', () => { cone.visible = true; coneT = 180; toast('Bear Tracks from the Cornell Dairy Bar'); check('dairy'); }];
     if (wx.snowGround && ground && P.mode === 'walk' && !P.onTower && slope() > 0.09) return ['Sled down this hill', () => startSled(false)];
     return null;
   }
-  return { statues, get concert() { return concertT > 0; }, update, prompt, check, stepSled, throwBall, launch, setHooks: h => { hooks = h; }, get sledding() { return !!sled; }, stopSled };
+  return { statues, get concert() { return concertT > 0; }, update, prompt, check, stepSled, throwBall, launch, setHooks: h => { hooks = h; }, get sledding() { return !!sled; }, stopSled, get racing() { return !!race; } };
 }
