@@ -615,6 +615,7 @@ function updateCamera(dt) {
   cam.target.lerp(tmp.set(P.pos.x + Math.cos(cam.yaw) * sh, P.pos.y + (P.mode === 'fly' ? 1.2 : 1.55) * gs, P.pos.z - Math.sin(cam.yaw) * sh), started ? 1 - Math.exp(-dt * 14) : 1);
   const cp = Math.cos(cam.pitch);
   camDir.set(Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp);
+  if (cam.intro > 0 && cam.fp) { cam.intro = 0; document.body.classList.remove('cine'); }
   if (cam.fp && P.mode !== 'fly' && !P.onTower) {
     if (camera.near !== 0.05) { camera.near = 0.05; camera.updateProjectionMatrix(); }
     camera.position.set(P.pos.x, P.pos.y + 1.66 * gs, P.pos.z);
