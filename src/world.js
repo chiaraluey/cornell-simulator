@@ -75,7 +75,7 @@ export function addSnow(mat, flatOnly = true, detail = false) {
   mat.onBeforeCompile = sh => {
     sh.uniforms.uSnow = snowUniform; sh.uniforms.uDetail = { value: getDetail() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWN; varying vec3 vWP;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWN = normalize(mat3(modelMatrix) * objectNormal); vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#ifdef USE_INSTANCING\nvWN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal); vWP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvWN = normalize(mat3(modelMatrix) * objectNormal); vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow; uniform sampler2D uDetail; varying vec3 vWN; varying vec3 vWP;')
       .replace('#include <map_fragment>', `#include <map_fragment>
       ${detail ? `{ float dd = length(vWP - cameraPosition); float dn = texture2D(uDetail, vWP.xz * 0.8).r * 0.5 + texture2D(uDetail, vWP.xz * 0.11).r * 0.5;
@@ -221,6 +221,18 @@ export function buildWorld(scene, data, opts) {
   const [ix0, ix1, iz0, iz1] = world.inner;
   data.aerial.anisotropy = 8;
   const terrMat = addSnow(new THREE.MeshStandardMaterial({ map: data.aerial, roughness: 1, metalness: 0, envMapIntensity: 0.35 }), true, true);
+  { // lawns: sun-bleached and lush patches, plus fine blade texture up close
+    const snowCompile = terrMat.onBeforeCompile; terrMat.customProgramCacheKey = () => 'terrain';
+    terrMat.onBeforeCompile = sh => {
+      snowCompile(sh);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      { vec3 c = diffuseColor.rgb; float gr = smoothstep(0.0, 0.04, c.g - max(c.r, c.b));
+        float big = texture2D(uDetail, vWP.xz * 0.013).r, mid = texture2D(uDetail, vWP.xz * 0.07).r, fine = texture2D(uDetail, vWP.xz * 3.1).r;
+        vec3 g2 = c * (0.75 + 0.5 * mid) * mix(vec3(1.0), vec3(1.25, 1.1, 0.7), smoothstep(0.55, 0.8, big));
+        g2 *= mix(0.7 + 0.6 * fine, 1.0, smoothstep(15.0, 80.0, length(vWP - cameraPosition)));
+        diffuseColor.rgb = mix(c, g2, gr); }`);
+    };
+  }
   const terrMesh = gridMesh(terrain, terrMat);
   scene.add(terrMesh);
   const outerMat = addSnow(new THREE.MeshStandardMaterial({ map: data.outerTex, roughness: 1 }));
@@ -520,6 +532,17 @@ function buildTrees(scene, bytes, terrain, opts, buildingAt) {
   const coneGeo = coniferGeometry();
   const trunkGeo = new THREE.CylinderGeometry(0.7, 1, 1, 5, 1, true); trunkGeo.translate(0, 0.5, 0);
   const leafMat = addSnow(new THREE.MeshStandardMaterial({ roughness: 0.92, vertexColors: true, envMapIntensity: 0.5 }), false);
+  { // leaf clumps: light/dark leaf texture in world space and a ragged, see-through silhouette
+    const snowCompile = leafMat.onBeforeCompile; leafMat.customProgramCacheKey = () => 'leaf';
+    leafMat.onBeforeCompile = sh => {
+      snowCompile(sh);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      { float la = texture2D(uDetail, vWP.xz * 1.7 + vWP.y * 0.9).r, lb = texture2D(uDetail, vWP.zy * 2.1 + vWP.x * 0.4).r, leaf = la * 0.5 + lb * 0.5;
+        diffuseColor.rgb *= 0.5 + leaf;
+        vec3 vv = normalize(cameraPosition - vWP); float edge = 1.0 - abs(dot(normalize(vWN), vv));
+        if (length(cameraPosition - vWP) < 260.0 && leaf < edge * 1.1 - 0.42) discard; }`);
+    };
+  }
   const trunkMat = new THREE.MeshStandardMaterial({ color: '#4a3b2f', roughness: 1 });
   const group = new THREE.Group(); scene.add(group);
   const list = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color(), e = new THREE.Euler();
