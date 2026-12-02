@@ -242,5 +242,5 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
     if (wx.snowGround && ground && P.mode === 'walk' && !P.onTower && slope() > 0.09) return ['Sled down this hill', () => startSled(false)];
     return null;
   }
-  return { statues, get concert() { return concertT > 0; }, update, prompt, check, stepSled, throwBall, launch, setHooks: h => { hooks = h; }, get sledding() { return !!sled; }, stopSled, get racing() { return !!race; } };
+  return { statues, get concert() { return concertT > 0; }, update, prompt, check, stepSled, throwBall, launch, setHooks: h => { hooks = h; }, get sledding() { return !!sled; }, stopSled, get racing() { return !!race; }, stopDash: () => race && stopDash('Campus Dash cancelled: no teleporting') };
 }

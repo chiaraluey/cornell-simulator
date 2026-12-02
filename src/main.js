@@ -195,6 +195,7 @@ $('q').addEventListener('keydown', e => {
 });
 function go(p) {
   if (C.sledding) C.stopSled();
+  C.stopDash();
   closePanels();
   fade(() => {
     let x = p.x, z = p.z;
