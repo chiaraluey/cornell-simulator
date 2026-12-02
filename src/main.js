@@ -302,6 +302,7 @@ $('modes').onclick = e => { const m = e.target.closest('button')?.dataset.m; if 
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'range') return;
   const k = e.key.toLowerCase();
+  if (e.target.tagName === 'INPUT' && (k === ' ' || k.startsWith('arrow'))) return;
   if (!started) { if (k === 'enter' || k === ' ') start(); return; }
   if (k === '/') { e.preventDefault(); $('searchBtn').click(); return; }
   if (S?.open && /^[1-6]$/.test(k)) { S.choose(+k - 1); return; }
