@@ -111,6 +111,14 @@ function facadeTextures(style) {
     const trim = (col, x, y, w, h) => { if (!lit) { g.fillStyle = col; g.fillRect(x, y, w, h); } };
     for (let fy = 0; fy < 8; fy++) for (let bx = 0; bx < 8; bx++) {
       const x = bx * C, y = fy * C;
+      if (fy === 7) { // ground floor (v=0 is the canvas bottom): stone plinth, entrances and shopfronts
+        if (style === 'modern') { glass(x, y + 12, C, 116); trim('#7d868d', x, y + 12, 5, 116); trim('#7d868d', x + 64, y + 12, 4, 116); trim('#c8ccce', x, y + 8, C, 5); continue; }
+        const fr = style === 'stone' ? '#cfc7b6' : style === 'brick' ? '#ece8e0' : '#f6f4ef';
+        trim('#a39c8f', x, y + 112, C, 16);
+        if (bx % 3 === 1) { trim(fr, x + 34, y + 10, 60, 118); glass(x + 42, y + 18, 44, 40); trim('#3a2c22', x + 42, y + 60, 21, 68); trim('#3a2c22', x + 65, y + 60, 21, 68); trim('#7a6a55', x + 30, y + 6, 68, 6); }
+        else { trim(fr, x + 30, y + 22, 68, 84); glass(x + 38, y + 30, 52, 68); trim(fr, x + 62, y + 30, 4, 68); trim('#e2dccf', x + 28, y + 104, 72, 8); }
+        continue;
+      }
       if (style === 'stone') {
         trim('#cfc7b6', x + 30, y + 18, 68, 96);
         if (!lit) { g.fillStyle = '#cfc7b6'; g.beginPath(); g.ellipse(x + 64, y + 40, 34, 26, 0, Math.PI, 0); g.fill(); }
@@ -270,10 +278,9 @@ export function buildWorld(scene, data, opts) {
     const st = rec.kind === 1 ? 3 : pal === PAL.brick ? 1 : pal === PAL.modern ? 2 : rec.kind === 3 ? 2 : 0, A = WA[st];
     const flatTop = !b.g && rec.kind !== 1;
     const h2 = hash(b.id * 3 % 9973);
-    if (hist) rcol.set(['#41454c', '#4a4e55', '#3b3f45'][Math.floor(h2 * 3)]);
+    if (hist) rcol.set(['#5d636b', '#676c73', '#575c63'][Math.floor(h2 * 3)]);
     else if (b.g) rcol.set(rec.kind === 1 ? ['#5b5f66', '#6e5a4e', '#4a4f57', '#7a3f33', '#3f4247'][Math.floor(h2 * 5)] : ['#4f5358', '#5d6268', '#58504a', '#4d6a5e'][Math.floor(h2 * 4)]);
     else rcol.set(['#8d8f91', '#9a9b98', '#7b7e82', '#a5a29b', '#6f7378'][Math.floor(h2 * 5)]);
-    rcol.convertSRGBToLinear();
     const corn = col.clone().multiplyScalar(1.08);
     const floorH = rec.kind === 1 ? 2.9 : 3.6, bay = rec.kind === 1 ? 3.4 : 3.8;
     let u0 = hash(b.id) * 8;
@@ -301,6 +308,20 @@ export function buildWorld(scene, data, opts) {
       if (half.length < 3) continue;
       const tris = THREE.ShapeUtils.triangulateShape(half.map(p => new THREE.Vector2(p[0], p[1])), []);
       for (const t of tris) { const q = [t[0], t[2], t[1]].map(k => [half[k][0], hAt(half[k]) + 0.02, half[k][1]]); tri(q[0], q[1], q[2], [0, 1, 0], rcol); }
+    }
+    if (flatTop && Math.abs(area) > 900) { // rooftop plant: HVAC units, stair housings
+      const inRing = (x, z) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], q = ring[j]; if ((a[1] > z) !== (q[1] > z) && x < (q[0] - a[0]) * (z - a[1]) / (q[1] - a[1]) + a[0]) c = !c; } return c; };
+      const nb = Math.min(5, 1 + Math.floor(Math.abs(area) / 2500)), w0 = rec.maxx - rec.minx, d0 = rec.maxz - rec.minz;
+      for (let k = 0; k < nb; k++) {
+        const hx = hash(b.id * 7 + k * 13), hz = hash(b.id * 11 + k * 17), bx = rec.minx + w0 * (0.2 + 0.6 * hx), bz = rec.minz + d0 * (0.2 + 0.6 * hz);
+        const sx = 1.6 + hash(b.id + k) * 3.2, sz = 1.4 + hash(b.id * 3 + k) * 2.6, sy = 1.1 + hash(b.id * 5 + k) * 1.8;
+        if (![[bx - sx, bz - sz], [bx + sx, bz - sz], [bx + sx, bz + sz], [bx - sx, bz + sz]].every(([x, z]) => inRing(x, z))) continue;
+        const y0 = hAt([bx, bz]), y1 = y0 + sy, cc = rcol.clone().setRGB(0.42, 0.43, 0.44).multiplyScalar(0.85 + 0.3 * hx);
+        const A_ = [bx - sx, bz - sz], B_ = [bx + sx, bz - sz], C_ = [bx + sx, bz + sz], D_ = [bx - sx, bz + sz];
+        quad([A_[0], y1, A_[1]], [B_[0], y1, B_[1]], [C_[0], y1, C_[1]], [D_[0], y1, D_[1]], [0, 1, 0], cc);
+        for (const [p, q, n] of [[A_, B_, [0, 0, -1]], [B_, C_, [1, 0, 0]], [C_, D_, [0, 0, 1]], [D_, A_, [-1, 0, 0]]])
+          quad([p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]], n, cc.clone().multiplyScalar(0.8));
+      }
     }
   }
   const walls = new THREE.Group();

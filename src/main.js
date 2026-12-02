@@ -181,8 +181,9 @@ bar.style.width = '100%';
 const fade = (fn) => { $('fade').classList.add('on'); setTimeout(() => { fn(); $('fade').classList.remove('on'); }, 380); };
 function start() {
   if (started) return; started = true; audio.unlock(settings.sound);
+  cam.intro = INTRO; document.body.classList.add('cine');
   fade(() => { title.classList.add('off'); $('hud').hidden = false; $('lookPanel').hidden = true; });
-  if (!store.welcomed) { store.welcomed = true; save(); setTimeout(() => { $('welcome').hidden = false; }, 600); return; }
+  if (!store.welcomed) { store.welcomed = true; save(); setTimeout(() => { $('welcome').hidden = false; }, INTRO * 1000); return; }
   toast(`${touch ? 'Drag to look, stick to move.' : 'WASD to move, Shift to run.'} Ithaca right now: ${wx.live ? Math.round(wx.live.t) + '°F, ' + wx.live.label.toLowerCase() : WXN[wx.kind].toLowerCase()}. Open the bucket list (B) for Cornell things to do.`);
 }
 $('menu').addEventListener('click', e => { const a = e.target.closest('button')?.dataset.act; if (a === 'play') start(); if (a === 'look') openLook(); });
@@ -190,7 +191,7 @@ $('menu').addEventListener('click', e => { const a = e.target.closest('button')?
 // ---------- panels ----------
 const panels = ['searchPanel', 'timePanel', 'setPanel', 'lookPanel', 'bucketPanel', 'welcome'];
 const closePanels = except => panels.forEach(p => { if (p !== except) $(p).hidden = true; });
-const toggle = id => { const h = !$(id).hidden; closePanels(); $(id).hidden = h; return !h; };
+const toggle = id => { const h = !$(id).hidden; closePanels(); $(id).hidden = h; if (!h) document.exitPointerLock?.(); return !h; };
 $('searchBtn').onclick = () => { if (toggle('searchPanel')) { $('q').value = ''; doSearch(); $('q').focus(); } };
 $('timeBtn').onclick = () => toggle('timePanel');
 $('setBtn').onclick = () => toggle('setPanel');
@@ -356,7 +357,17 @@ addEventListener('keyup', e => { const k = e.key.toLowerCase(); keys.delete(k ==
 addEventListener('blur', () => keys.clear());
 const stick = { id: null, x: 0, y: 0 };
 const looks = new Map();
-canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); looks.set(e.pointerId, { x: e.clientX, y: e.clientY }); closePanels(); });
+canvas.addEventListener('pointerdown', e => {
+  closePanels();
+  if (e.pointerType === 'mouse' && started && settings.mlook !== false && document.pointerLockElement !== canvas) { canvas.requestPointerLock?.()?.catch?.(() => {}); return; }
+  canvas.setPointerCapture(e.pointerId); looks.set(e.pointerId, { x: e.clientX, y: e.clientY });
+});
+// GTA-style mouse look: click the world to steer the camera with the mouse, Esc to get the cursor back
+document.addEventListener('mousemove', e => {
+  if (document.pointerLockElement !== canvas) return;
+  cam.yaw -= e.movementX * 0.0032; cam.pitch = Math.max(-0.35, Math.min(1.45, cam.pitch + e.movementY * 0.0026)); cam.lastDrag = performance.now();
+});
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas && !store.lockHint) { store.lockHint = true; save(); toast('Mouse look on. Press Esc to get your cursor back.'); } });
 canvas.addEventListener('pointermove', e => {
   const l = looks.get(e.pointerId); if (!l) return;
   const s = e.pointerType === 'touch' ? 0.008 : 0.005;
@@ -422,7 +433,7 @@ mm.onclick = () => toggleMap();
 const bm = $('bigmap'), bmc = $('bigmapC'), bctx = bmc.getContext('2d');
 let bmRect = null;
 addEventListener('resize', () => { if (!bm.hidden) drawBig(); });
-function toggleMap() { bm.hidden = !bm.hidden; if (!bm.hidden) { closePanels(); drawBig(); } }
+function toggleMap() { bm.hidden = !bm.hidden; if (!bm.hidden) { closePanels(); drawBig(); document.exitPointerLock?.(); } }
 function drawBig() {
   const dpr = Math.min(devicePixelRatio, 2), w = innerWidth, h = innerHeight; bmc.width = w * dpr; bmc.height = h * dpr; bmc.style.width = w + 'px'; bmc.style.height = h + 'px';
   bctx.setTransform(dpr, 0, 0, dpr, 0, 0); bctx.fillStyle = '#101214'; bctx.fillRect(0, 0, w, h);
@@ -574,8 +585,8 @@ function stepPlayer(dt) {
   else {
     mv.set(0, 0, 0).addScaledVector(fwd, inF).addScaledVector(right, inR); if (mv.lengthSq() > 1) mv.normalize();
     const sp = (run ? 10 : 4.6) * (P.onTower ? 0.5 : 1) * (settings.fast ? 3 : 1) * (settings.giant ? 2 : 1), want = mv.length() * sp;
-    P.speed += (want - P.speed) * (1 - Math.exp(-dt * 10));
-    if (mv.lengthSq() > 0.001) { const ty = Math.atan2(-mv.x, -mv.z); P.yaw += angDiff(ty, P.yaw) * (1 - Math.exp(-dt * 12)); P.pos.x += mv.x / mv.length() * P.speed * dt; P.pos.z += mv.z / mv.length() * P.speed * dt; }
+    P.speed += (want - P.speed) * (1 - Math.exp(-dt * (!P.grounded ? 1.5 : want > P.speed ? 7 : 11)));
+    if (mv.lengthSq() > 0.001) { const ty = Math.atan2(-mv.x, -mv.z); P.yaw += angDiff(ty, P.yaw) * (1 - Math.exp(-dt * (P.grounded ? 10 : 2))); P.pos.x += mv.x / mv.length() * P.speed * dt; P.pos.z += mv.z / mv.length() * P.speed * dt; }
   }
   if (P.mode !== 'fly') {
     if (P.onTower) tower.clamp(P.pos);
@@ -594,7 +605,7 @@ function stepPlayer(dt) {
 const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
 
 // ---------- camera ----------
-const camDir = new THREE.Vector3(), tmp = new THREE.Vector3();
+const camDir = new THREE.Vector3(), tmp = new THREE.Vector3(), INTRO = 5.5;
 function updateCamera(dt) {
   const gs = settings.giant ? 3 : 1, sh = cam.view === 2 && P.mode !== 'fly' && !cam.fp ? 0.55 * cam.side * gs : 0;
   cam.target.lerp(tmp.set(P.pos.x + Math.cos(cam.yaw) * sh, P.pos.y + (P.mode === 'fly' ? 1.2 : 1.55) * gs, P.pos.z - Math.sin(cam.yaw) * sh), started ? 1 - Math.exp(-dt * 14) : 1);
@@ -614,6 +625,13 @@ function updateCamera(dt) {
   }
   cam.cur = cam.cur === undefined ? d : (d < cam.cur ? d : cam.cur + (d - cam.cur) * (1 - Math.exp(-dt * 3)));
   camera.position.copy(cam.target).addScaledVector(camDir, cam.cur);
+  if (cam.intro > 0) { // opening shot: swoop in from above Cayuga Lake to behind the player
+    if (keys.size || looks.size) cam.intro = Math.min(cam.intro, 0.6);
+    cam.intro -= dt; const t = 1 - Math.max(0, cam.intro) / INTRO, e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    tmp.set(cam.target.x - 520 + Math.sin(t * 2.2) * 90, cam.target.y + 340, cam.target.z - 640);
+    camera.position.lerpVectors(tmp, camera.position, e);
+    if (cam.intro <= 0) document.body.classList.remove('cine');
+  }
   const gy = W.groundAt(camera.position.x, camera.position.z, camera.position.y) + 0.4; if (camera.position.y < gy) camera.position.y = gy;
   camera.lookAt(cam.target);
   player.visible = cam.cur > 1.2;

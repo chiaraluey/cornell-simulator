@@ -134,11 +134,11 @@ function aim(bone, child, rx, rz, body) {
 }
 function blendRig(u, dt, speed, pose) {
   const r = u.rig, walk = pose === 'walk', tgt = { Idle: 1, Walk: 0, Run: 0 };
-  if (walk && speed > 0.3) { const k = THREE.MathUtils.smoothstep(speed, 3.2, 5.5); tgt.Idle = 0; tgt.Walk = 1 - k; tgt.Run = k; }
+  if (walk && speed > 0.3) { const k = THREE.MathUtils.smoothstep(speed, 2.0, 3.4); tgt.Idle = 0; tgt.Walk = 1 - k; tgt.Run = k; }
   const f = 1 - Math.exp(-dt * 8);
   for (const n in r.w) { r.w[n] += (tgt[n] - r.w[n]) * f; r.act[n].setEffectiveWeight(r.w[n]); }
-  r.act.Walk.timeScale = THREE.MathUtils.clamp(speed / 1.6, 0.6, 3);
-  r.act.Run.timeScale = THREE.MathUtils.clamp(speed / 5.2, 0.7, 2.4);
+  r.act.Walk.timeScale = THREE.MathUtils.clamp(speed / 1.6, 0.6, 1.6);
+  r.act.Run.timeScale = THREE.MathUtils.clamp(speed / 5.2, 0.75, 1.9);
   r.mixer.update(dt);
   r.dirty = true; r.pose = pose; r.swing = [u.arms[0].rotation.x, u.arms[1].rotation.x];
 }

@@ -26,6 +26,7 @@ export function ithacaDate(y, mo, d, min) { // Ithaca local -> Date
   return new Date(guess.getTime() - o * 60000);
 }
 
+const _r = new THREE.Vector3(), _u = new THREE.Vector3(), _f = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 export function makeSky(scene, renderer) {
   const sky = new Sky(); sky.scale.setScalar(45000); scene.add(sky);
   const u = sky.material.uniforms;
@@ -96,7 +97,12 @@ export function makeSky(scene, renderer) {
     const golden = 1 - THREE.MathUtils.smoothstep(alt, 0.02, 0.35);
     state.night = 1 - THREE.MathUtils.smoothstep(alt, -0.14, 0.02);
     const ld = alt > -0.02 ? sunDir : sunDir.clone().set(-sunDir.x, 0.6, -sunDir.z).normalize(); // moonlight from opposite side
-    sun.position.copy(focus).addScaledVector(ld, 600); sun.target.position.copy(focus);
+    { // snap the shadow frustum to whole shadow-map texels so shadows don't shimmer as you move
+      const sc = sun.shadow.camera, tx = (sc.right - sc.left) / sun.shadow.mapSize.x;
+      _r.crossVectors(_up, ld).normalize(); _u.crossVectors(ld, _r);
+      _f.copy(_r).multiplyScalar(Math.round(focus.dot(_r) / tx) * tx).addScaledVector(_u, Math.round(focus.dot(_u) / tx) * tx).addScaledVector(ld, focus.dot(ld));
+      sun.position.copy(_f).addScaledVector(ld, 600); sun.target.position.copy(_f);
+    }
     sun.intensity = (cloudy ? 0.8 : 2.3) * day + (cloudy ? 0.35 : 0.7) * state.night;
     sun.color.set('#fff6ea').lerp(new THREE.Color('#ffb070'), golden * day).lerp(new THREE.Color('#8fa6d6'), state.night);
     hemi.intensity = (cloudy ? 1.0 : 0.6) * day + 0.6 * state.night;
