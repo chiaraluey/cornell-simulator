@@ -431,6 +431,10 @@ function drawMini() {
 }
 mm.onclick = () => toggleMap();
 const bm = $('bigmap'), bmc = $('bigmapC'), bctx = bmc.getContext('2d');
+// any panel, card or dialogue with buttons gives the mouse cursor back
+const cursorPanels = new Set([...panels, 'talk', 'bigmap']);
+new MutationObserver(ms => { if (ms.some(m => cursorPanels.has(m.target.id) && !m.target.hidden)) document.exitPointerLock?.(); })
+  .observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
 let bmRect = null;
 addEventListener('resize', () => { if (!bm.hidden) drawBig(); });
 function toggleMap() { bm.hidden = !bm.hidden; if (!bm.hidden) { closePanels(); drawBig(); document.exitPointerLock?.(); } }
