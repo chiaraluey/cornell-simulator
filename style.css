@@ -230,10 +230,10 @@ kbd.cap, .prompt kbd, .talk-opts kbd, .welcome kbd { display: inline-grid; place
 @keyframes flash { from { opacity: .85; } to { opacity: 0; } }
 
 /* welcome */
-.welcome { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; background: radial-gradient(ellipse at center, rgb(0 0 0 / .25), rgb(0 0 0 / .6)); animation: fadeIn .4s ease; }
+.welcome { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; overflow-y: auto; padding: 14px 0; background: radial-gradient(ellipse at center, rgb(0 0 0 / .25), rgb(0 0 0 / .6)); animation: fadeIn .4s ease; }
 .welcome[hidden] { display: none; }
 @keyframes fadeIn { from { opacity: 0; } }
-.welcome-card { width: min(560px, calc(100vw - 28px)); padding: 28px 30px 22px; border-radius: 18px; background: var(--paper); color: var(--ink2); box-shadow: 0 30px 80px rgb(0 0 0 / .5); animation: rise2 .5s cubic-bezier(.2, 1.2, .4, 1); }
+.welcome-card { width: min(560px, calc(100vw - 28px)); margin: auto; padding: 28px 30px 22px; border-radius: 18px; background: var(--paper); color: var(--ink2); box-shadow: 0 30px 80px rgb(0 0 0 / .5); animation: rise2 .5s cubic-bezier(.2, 1.2, .4, 1); }
 @keyframes rise2 { from { opacity: 0; transform: translateY(16px) scale(.98); } }
 .w-kicker { margin: 0; font: 700 10.5px var(--ui); letter-spacing: .2em; text-transform: uppercase; color: var(--carn); }
 .welcome-card h2 { margin: 8px 0 6px; font: 700 34px/1.05 var(--serif); letter-spacing: -.015em; }
