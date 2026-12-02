@@ -629,7 +629,7 @@ C.setHooks({ targets: () => npcs, onNpcHit: n => S.hit(n) });
 sky.onFlash(() => audio.thunder());
 let fpsN = 0, fpsT = 0, last = performance.now(), acc = 0, frame = 0, lastHour = -1, treeT = 0, slow = 0;
 function loop(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now; frame++;
+  const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now; frame++;
   const date = simDate(), parts = ithacaParts(date);
   if (!started) { // title fly-around
     titleT += dt;
@@ -670,7 +670,7 @@ function loop(now) {
     lastHour = hr;
   }
   audio.update(P.mode === 'fly' ? P.speed : 0);
-  fpsN++; if ((fpsT += dt) > 0.5) {
+  fpsN++; if ((fpsT += raw) > 0.5) {
     const f = fpsN / fpsT; if (settings.fps) $('fps').textContent = Math.round(f) + ' fps'; fpsN = 0; fpsT = 0;
     slow = settings.q === 'ultra' && started && !softGPU && f < 28 ? slow + 1 : 0;
     if (slow > 10) { slow = 0; settings.q = 'high'; applyQuality(); syncSet(); toast('Graphics set to High to keep things smooth'); }
