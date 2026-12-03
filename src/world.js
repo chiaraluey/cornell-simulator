@@ -5,15 +5,18 @@ const loadBin = async (u, onp) => new Uint8Array(await (await fetch(u)).arrayBuf
 
 export async function loadWorld(progress) {
   const files = ['data/world.json', 'data/terrain.bin', 'data/outer.bin', 'data/trees.bin'];
-  let done = 0; const tick = () => progress(++done / (files.length + 2));
+  let done = 0; const tick = () => progress(++done / (files.length + 5));
   const [world, terr, outer, trees] = await Promise.all([
     fetch(files[0]).then(r => r.json()).then(j => (tick(), j)),
     loadBin(files[1]).then(b => (tick(), b)), loadBin(files[2]).then(b => (tick(), b)), loadBin(files[3]).then(b => (tick(), b)),
   ]);
   const tl = new THREE.TextureLoader();
   const loadTex = u => new Promise(res => tl.load(u, t => { t.colorSpace = THREE.SRGBColorSpace; tick(); res(t); }));
-  const [aerial, outerTex] = await Promise.all([loadTex('data/ground.jpg'), loadTex('data/outer.jpg')]);
-  return { world, terr, outer, trees, aerial, outerTex };
+  // CC0 photo textures from Poly Haven (castle_wall_varriation, red_brick_03, grass_ground), pre-processed by hand
+  const loadImg = u => new Promise(res => { const im = new Image(); im.onload = () => (tick(), res(im)); im.onerror = () => (tick(), res(null)); im.src = u; });
+  const [aerial, outerTex, stone, brick, grass] = await Promise.all([loadTex('data/ground.jpg'), loadTex('data/outer.jpg'), loadImg('data/tex/stone.jpg'), loadImg('data/tex/brick.jpg'), loadTex('data/tex/grass.jpg')]);
+  grass.colorSpace = THREE.NoColorSpace; grass.wrapS = grass.wrapT = THREE.RepeatWrapping; grass.anisotropy = 8;
+  return { world, terr, outer, trees, aerial, outerTex, photos: { stone, brick }, grass };
 }
 
 function heightGrid(bytes, b) {
@@ -90,14 +93,15 @@ export function addSnow(mat, flatOnly = true, detail = false) {
 }
 
 // facade atlas cell = one bay x one floor; alpha = wall (tinted by vertex colour) vs glass/trim (untinted)
-function facadeTextures(style) {
+function facadeTextures(style, photos) {
   const C = 128, N = C * 8, extra = {};
   const mk = lit => {
     const cv = document.createElement('canvas'); cv.width = cv.height = N;
     const g = cv.getContext('2d');
     let seed = 11 + style.length * 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     g.fillStyle = lit ? '#000' : '#fff'; g.fillRect(0, 0, N, N);
-    if (!lit) { // wall surface detail (kept in the alpha=wall region)
+    if (!lit && photos?.[style]) { for (let y = 0; y < N; y += C) for (let x = 0; x < N; x += C) g.drawImage(photos[style], x, y, C, C); } // photographed masonry (grey, tinted per building)
+    else if (!lit) { // wall surface detail (kept in the alpha=wall region)
       if (style === 'stone') for (let y = 0; y < N; y += 16) for (let x = (y / 16 % 2) * 22; x < N; x += 44) { const v = 222 + rnd() * 30; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x + 1, y + 1, 42, 14); }
       if (style === 'brick') for (let y = 0; y < N; y += 8) for (let x = (y / 8 % 2) * 11; x < N; x += 22) { const v = 205 + rnd() * 50; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x + 1, y + 1, 20, 6); }
       if (style === 'house') for (let y = 0; y < N; y += 10) { g.fillStyle = '#e4e4e4'; g.fillRect(0, y + 8, N, 2); }
@@ -224,12 +228,13 @@ export function buildWorld(scene, data, opts) {
   { // lawns: sun-bleached and lush patches, plus fine blade texture up close
     const snowCompile = terrMat.onBeforeCompile; terrMat.customProgramCacheKey = () => 'terrain';
     terrMat.onBeforeCompile = sh => {
-      snowCompile(sh);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      snowCompile(sh); sh.uniforms.uGrass = { value: data.grass };
+      sh.fragmentShader = sh.fragmentShader.replace('uniform float uSnow;', 'uniform float uSnow; uniform sampler2D uGrass;').replace('#include <color_fragment>', `#include <color_fragment>
       { vec3 c = diffuseColor.rgb; float gr = smoothstep(0.0, 0.04, c.g - max(c.r, c.b));
         float big = texture2D(uDetail, vWP.xz * 0.013).r, mid = texture2D(uDetail, vWP.xz * 0.07).r, fine = texture2D(uDetail, vWP.xz * 3.1).r;
         vec3 g2 = c * (0.75 + 0.5 * mid) * mix(vec3(1.0), vec3(1.25, 1.1, 0.7), smoothstep(0.55, 0.8, big));
-        g2 *= mix(0.7 + 0.6 * fine, 1.0, smoothstep(15.0, 80.0, length(vWP - cameraPosition)));
+        float gd = length(vWP - cameraPosition);
+        g2 *= mix(texture2D(uGrass, vWP.xz * 0.4).rgb * 2.0 * (0.85 + 0.3 * fine), vec3(1.0), smoothstep(25.0, 140.0, gd));
         diffuseColor.rgb = mix(c, g2, gr); }`);
     };
   }
@@ -242,7 +247,7 @@ export function buildWorld(scene, data, opts) {
 
   // ------------ buildings ------------
   const STY = ['stone', 'brick', 'modern', 'house'];
-  const wallMats = STY.map(st => { const fac = facadeTextures(st); return tintByMask(addSnow(new THREE.MeshStandardMaterial({ map: fac.map, normalMap: fac.normal, normalScale: new THREE.Vector2(1.2, 1.2), roughnessMap: fac.rough, vertexColors: true, side: THREE.DoubleSide, roughness: st === 'modern' ? 0.8 : 1, envMapIntensity: 1.2, metalness: st === 'modern' ? 0.15 : 0, emissiveMap: fac.lit, emissive: new THREE.Color('#ffd9a0'), emissiveIntensity: 0 }), true)); });
+  const wallMats = STY.map(st => { const fac = facadeTextures(st, data.photos); return tintByMask(addSnow(new THREE.MeshStandardMaterial({ map: fac.map, normalMap: fac.normal, normalScale: new THREE.Vector2(1.2, 1.2), roughnessMap: fac.rough, vertexColors: true, side: THREE.DoubleSide, roughness: st === 'modern' ? 0.8 : 1, envMapIntensity: 1.2, metalness: st === 'modern' ? 0.15 : 0, emissiveMap: fac.lit, emissive: new THREE.Color('#ffd9a0'), emissiveIntensity: 0 }), true)); });
   const wallMat = { set emissiveIntensity(v) { wallMats.forEach(m => m.emissiveIntensity = v); } };
   const roofMat = addSnow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), true, true);
   const WA = STY.map(() => ({ p: [], n: [], u: [], c: [] })), rp = [], rc = [];
