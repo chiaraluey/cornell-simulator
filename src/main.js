@@ -105,12 +105,8 @@ W = buildWorld(scene, data, settings);
 const landmarks = makeLandmarks(scene, W);
 const lamps = await makeLamps(scene, W);
 const lantern = new THREE.PointLight('#ffd3a0', 0, 45, 1.5); scene.add(lantern);
-const tRec = W.blds.find(b => b.name === 'McGraw Tower');
-tower = makeTower(scene, tRec, W);
 const KX = W.world.k[0], KZ = W.world.k[1], [OLAT, OLON] = W.world.origin;
 const ll = (lat, lon) => [(lon - OLON) * KX, -(lat - OLAT) * KZ];
-
-// places
 const AREAS = [
   ['Ho Plaza', 42.44700, -76.48485, 'Central Campus'], ['Arts Quad', 42.44890, -76.48385, 'Central Campus'],
   ['Libe Slope', 42.44790, -76.48710, 'West of Central Campus'], ['Beebe Lake', 42.45130, -76.47760, 'Fall Creek'],
@@ -122,6 +118,10 @@ const AREAS = [
   ['West Campus', 42.44720, -76.49010, 'Residential houses'], ['Fall Creek Gorge', 42.45230, -76.48900, 'Gorge'],
   ['Thurston Avenue Bridge', 42.45161, -76.48164, 'Fall Creek Gorge'], ['Fall Creek', 42.45550, -76.49200, 'Neighborhood'],
 ].map(([n, la, lo, s]) => { const [x, z] = ll(la, lo); return { name: n, x, z, sub: s, area: true }; });
+const tRec = W.blds.find(b => b.name === 'McGraw Tower');
+tower = makeTower(scene, tRec, W, AREAS[0]);
+
+// places
 const byName = new Map();
 for (const b of W.blds) if (b.name && !/^\d/.test(b.name)) {
   const a = (b.maxx - b.minx) * (b.maxz - b.minz), o = byName.get(b.name);
@@ -133,14 +133,9 @@ const LBL = PLACES.filter(p => !p.area).map(p => ({ ...p, big: BIG.has(p.name), 
 for (const a of AREAS) LBL.push({ ...a, big: false, y: W.groundAt(a.x, a.z) + 12, area: true });
 const towerTopLbl = LBL.find(l => l.name === 'McGraw Tower'); if (towerTopLbl) towerTopLbl.y = tower.topY + 4;
 
-// spawn at the foot of McGraw Tower, facing it
+// Spawn at the foot of McGraw Tower, facing it.
 const spawn = () => {
-  const hp = AREAS[0], a0 = Math.atan2(hp.x - tower.x, hp.z - tower.z);
-  let x = tower.x, z = tower.z;
-  find: for (let d = 26; d < 50; d += 2) for (let k = 0; k < 16; k++) {
-    const a = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 8, px = tower.x + Math.sin(a) * d, pz = tower.z + Math.cos(a) * d;
-    if (!W.buildingAt(px, pz) && Math.abs(W.terrain.at(px, pz) - tower.baseY) < 3) { x = px; z = pz; break find; }
-  }
+  const [x, z] = tower.groundExit();
   P.pos.set(x, W.groundAt(x, z), z);
   P.yaw = Math.atan2(-(tower.x - x), -(tower.z - z)); cam.yaw = P.yaw; cam.pitch = -0.2;
 };

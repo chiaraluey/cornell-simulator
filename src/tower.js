@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // McGraw Tower (1891): 173 ft, square stone shaft, clock stage, open belfry with the Cornell Chimes, octagonal lantern.
-export function makeTower(scene, rec, W) {
+export function makeTower(scene, rec, W, plaza) {
   const ring = rec.ring;
   let best = 0, ang = 0;
   for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L > best) { best = L; ang = Math.atan2(b[1] - a[1], b[0] - a[0]); } }
@@ -90,11 +90,29 @@ export function makeTower(scene, rec, W) {
   let endAt = 0, prev = null;
   const toLocal = p => { const dx = p.x - cx, dz = p.z - cz, c = Math.cos(ang), sn = Math.sin(ang); return [dx * c + dz * sn, -dx * sn + dz * c]; };
   const toWorld = (lx, lz) => { const c = Math.cos(ang), sn = Math.sin(ang); return [cx + lx * c - lz * sn, cz + lx * sn + lz * c]; };
+  const groundExit = () => {
+    const angle = Math.atan2(plaza.x - cx, plaza.z - cz), offsets = [0];
+    for (let i = 1; i <= 8; i++) offsets.push(-i * Math.PI / 8, i * Math.PI / 8);
+    const clearAt = (x, z) => {
+      if (W.buildingAt(x, z) || Math.abs(W.terrain.at(x, z) - base) >= 3) return false;
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4;
+        if (W.buildingAt(x + Math.cos(a), z + Math.sin(a))) return false;
+      }
+      return true;
+    };
+    for (let d = s / 2 + 1.5; d <= s / 2 + 50; d += 1) for (const offset of offsets) {
+      const a = angle + offset, x = cx + Math.sin(a) * d, z = cz + Math.cos(a) * d;
+      if (clearAt(x, z)) return [x, z];
+    }
+    throw new Error('No building-free ground exit near McGraw Tower');
+  };
   return {
     x: cx, z: cz, r: s / 2, faceYaw: -ang, baseY: base, topY: base + H, floorY, group: g,
     door(d) { return toWorld(0, s / 2 + d); },
     enter(P) { prev = P.pos.clone(); P.pos.set(cx, floorY, cz); },
-    leave(P, inPlace = false) { if (!prev) return; prev = null; if (inPlace) return; const [x, z] = toWorld(0, s / 2 + 3); P.pos.set(x, W.groundAt(x, z), z); },
+    leave(P, inPlace = false) { if (!prev) return; prev = null; if (inPlace) return; const [x, z] = groundExit(); P.pos.set(x, W.groundAt(x, z), z); },
+    groundExit,
     clamp(p) { let [lx, lz] = toLocal(p); lx = Math.max(-half, Math.min(half, lx)); lz = Math.max(-half, Math.min(half, lz)); const [x, z] = toWorld(lx, lz); p.x = x; p.z = z; },
     atKeys(p) { const [lx, lz] = toLocal(p); return Math.hypot(lx, lz) < half * 0.5; },
     playing: () => performance.now() < endAt,
