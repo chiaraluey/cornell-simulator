@@ -359,17 +359,20 @@ const stick = { id: null, x: 0, y: 0 };
 const looks = new Map();
 canvas.addEventListener('pointerdown', e => {
   closePanels();
-  if (e.pointerType === 'mouse' && started && settings.mlook !== false && document.pointerLockElement !== canvas) { canvas.requestPointerLock?.()?.catch?.(() => {}); return; }
+  if (document.pointerLockElement === canvas) return;
+  // dragging always works; mouse look is a bonus where the page may lock the pointer (not inside some embeds)
   canvas.setPointerCapture(e.pointerId); looks.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (e.pointerType === 'mouse' && started && settings.mlook !== false) try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { }
 });
 // GTA-style mouse look: click the world to steer the camera with the mouse, Esc to get the cursor back
 document.addEventListener('mousemove', e => {
   if (document.pointerLockElement !== canvas) return;
   cam.yaw -= e.movementX * 0.0032; cam.pitch = Math.max(-0.35, Math.min(1.45, cam.pitch + e.movementY * 0.0026)); cam.lastDrag = performance.now();
 });
-document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas && !store.lockHint) { store.lockHint = true; save(); toast('Mouse look on. Press Esc to get your cursor back.'); } });
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === canvas) looks.clear(); if (document.pointerLockElement === canvas && !store.lockHint) { store.lockHint = true; save(); toast('Mouse look on. Press Esc to get your cursor back.'); } });
 canvas.addEventListener('pointermove', e => {
-  const l = looks.get(e.pointerId); if (!l) return;
+  const l = looks.get(e.pointerId); if (!l || document.pointerLockElement === canvas) return;
   const s = e.pointerType === 'touch' ? 0.008 : 0.005;
   cam.yaw -= (e.clientX - l.x) * s; cam.pitch = Math.max(-0.35, Math.min(1.45, cam.pitch + (e.clientY - l.y) * s * 0.8));
   l.x = e.clientX; l.y = e.clientY; cam.lastDrag = performance.now();
