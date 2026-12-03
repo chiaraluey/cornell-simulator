@@ -263,6 +263,20 @@ export function buildWorld(scene, data, opts) {
   const wallMats = STY.map(st => { const fac = facadeTextures(st, data.photos); return tintByMask(addSnow(new THREE.MeshStandardMaterial({ map: fac.map, normalMap: fac.normal, normalScale: new THREE.Vector2(1.2, 1.2), roughnessMap: fac.rough, vertexColors: true, side: THREE.DoubleSide, roughness: st === 'modern' ? 0.8 : 1, envMapIntensity: 1.2, metalness: st === 'modern' ? 0.15 : 0, emissiveMap: fac.lit, emissive: new THREE.Color('#ffd9a0'), emissiveIntensity: 0 }), true)); });
   const wallMat = { set emissiveIntensity(v) { wallMats.forEach(m => m.emissiveIntensity = v); } };
   const roofMat = addSnow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), true, true);
+  const landmarkPhotos = Object.fromEntries(Object.entries(data.photos || {}).map(([style, image]) => {
+    if (!image) return [style, null];
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 512;
+    const context = canvas.getContext('2d'); context.filter = 'saturate(55%)';
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < pixels.data.length; i += 4) for (let channel = 0; channel < 3; channel++) {
+      pixels.data[i + channel] = Math.max(0, Math.min(255, 235 + (pixels.data[i + channel] - 235) * 1.8));
+    }
+    context.putImageData(pixels, 0, 0);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.anisotropy = 8; texture.colorSpace = THREE.SRGBColorSpace;
+    return [style, texture];
+  }));
   const WA = STY.map(() => ({ p: [], n: [], u: [], c: [] })), rp = [], rc = [];
   const rcol = new THREE.Color(), tv = new THREE.Vector3(), tw = new THREE.Vector3();
   const tri = (a, b, c, ny, cc) => { // roof/cornice triangle, flipped so its normal agrees with ny-ish hint
@@ -308,7 +322,8 @@ export function buildWorld(scene, data, opts) {
     const st = rec.kind === 1 ? 3 : pal === PAL.brick ? 1 : pal === PAL.modern ? 2 : rec.kind === 3 ? 2 : 0, A = WA[st];
     const flatTop = !b.g && rec.kind !== 1;
     const h2 = hash(b.id * 3 % 9973);
-    if (hist) rcol.set(['#454e4b', '#505752', '#414b48'][Math.floor(h2 * 3)]);
+    if (flatTop) rcol.set(['#9a978f', '#a8a49a', '#8e8c86', '#b1ada3'][Math.floor(h2 * 4)]);
+    else if (hist) rcol.set(['#454e4b', '#505752', '#414b48'][Math.floor(h2 * 3)]);
     else if (b.g) rcol.set(rec.kind === 1 ? ['#414b49', '#55574e', '#4b514c', '#55463e', '#3b4643'][Math.floor(h2 * 5)] : ['#3b4645', '#48524e', '#4a4b43', '#405b50'][Math.floor(h2 * 4)]);
     else rcol.set(['#424c49', '#4b5550', '#3d4845', '#51584f', '#3d4545'][Math.floor(h2 * 5)]);
     const corn = new THREE.Color(PALETTE.trim).convertSRGBToLinear();
@@ -381,13 +396,18 @@ export function buildWorld(scene, data, opts) {
   // spatial hash for buildings
   const CELL = 40, grid = new Map();
   const key = (cx, cz) => cx * 100003 + cz;
-  blds.forEach((b, i) => {
+  const insertBuilding = (i, b) => {
     for (let cx = Math.floor(b.minx / CELL); cx <= Math.floor(b.maxx / CELL); cx++)
       for (let cz = Math.floor(b.minz / CELL); cz <= Math.floor(b.maxz / CELL); cz++) {
-        const k = key(cx, cz); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i);
+        const k = key(cx, cz); if (!grid.has(k)) grid.set(k, []); const ids = grid.get(k);
+        if (!ids.includes(i)) ids.push(i);
       }
+  };
+  blds.forEach((b, i) => {
+    insertBuilding(i, b);
   });
   const near = (x, z) => grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || [];
+  const reindexBuilding = b => { const i = blds.indexOf(b); if (i >= 0) insertBuilding(i, b); };
   const inside = (ring, x, z) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const roofAt = (b, x, z) => b.gable ? (b.hAt ? b.hAt([x, z]) : b.top) : b.top;
 
@@ -515,7 +535,7 @@ export function buildWorld(scene, data, opts) {
   const buildingAt = (x, z) => { for (const i of near(x, z)) { const b = blds[i]; if (x >= b.minx && x <= b.maxx && z >= b.minz && z <= b.maxz && inside(b.ring, x, z)) return b; } return null; };
 
   const trees = buildTrees(scene, data.trees, terrain, opts, buildingAt);
-  return { terrain, outerG, blds, groundAt, collide, buildingAt, near, walls, roofs, wallMat, terrMat, waterMat, lake, ponds, trees, extraSurfaces, bounds: world.inner, world };
+  return { terrain, outerG, blds, groundAt, collide, buildingAt, near, reindexBuilding, walls, roofs, wallMat, terrMat, waterMat, lake, ponds, trees, extraSurfaces, bounds: world.inner, world, photos: landmarkPhotos };
 }
 
 // Soft, lumpy crowns: clustered noisy puffs with outward normals and darker undersides.

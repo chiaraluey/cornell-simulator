@@ -7,12 +7,29 @@ export function makeTower(scene, rec, W) {
   for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L > best) { best = L; ang = Math.atan2(b[1] - a[1], b[0] - a[0]); } }
   const cx = rec.cx, cz = rec.cz, s = Math.min(9, Math.max(6.5, best)), base = W.terrain.at(cx, cz);
   const H = 52.7, g = new THREE.Group(); g.position.set(cx, base, cz); g.rotation.y = -ang; scene.add(g);
-  rec.base = base - 2; rec.top = base + H; rec.custom = true;
-  const stone = new THREE.MeshStandardMaterial({ color: '#cbbfa6', roughness: 0.92 });
-  const stone2 = new THREE.MeshStandardMaterial({ color: '#a99b82', roughness: 0.95 });
+  rec.base = base - 2; rec.top = base + H + 2.1; rec.custom = true;
+  rec.ring = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [
+    cx + (u * (s + 0.8) * Math.cos(ang) - v * (s + 0.8) * Math.sin(ang)) / 2,
+    cz + (u * (s + 0.8) * Math.sin(ang) + v * (s + 0.8) * Math.cos(ang)) / 2,
+  ]);
+  rec.minx = Math.min(...rec.ring.map(p => p[0])); rec.maxx = Math.max(...rec.ring.map(p => p[0]));
+  rec.minz = Math.min(...rec.ring.map(p => p[1])); rec.maxz = Math.max(...rec.ring.map(p => p[1]));
+  W.reindexBuilding?.(rec);
+  const stone = new THREE.MeshStandardMaterial({ color: '#8f8574', map: W.photos?.stone || null, roughness: 0.96 });
+  const stone2 = new THREE.MeshStandardMaterial({ color: '#70685b', map: W.photos?.stone || null, roughness: 0.98 });
   const dark = new THREE.MeshStandardMaterial({ color: '#424c49', roughness: 0.9 });
-  const box = (w, h, d, m, x, y, z, p = g) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y + h / 2, z); me.castShadow = me.receiveShadow = true; p.add(me); return me; };
-  box(s + 0.8, 2, s + 0.8, stone2, 0, -1, 0);
+  const trim = new THREE.MeshStandardMaterial({ color: '#e0d4bb', roughness: 0.9 });
+  const box = (w, h, d, m, x, y, z, p = g) => {
+    const geo = new THREE.BoxGeometry(w, h, d), uv = geo.getAttribute('uv');
+    const repeats = [[d / 3, h / 3], [d / 3, h / 3], [w / 3, d / 3], [w / 3, d / 3], [w / 3, h / 3], [w / 3, h / 3]];
+    for (let face = 0; face < 6; face++) for (let vertex = 0; vertex < 4; vertex++) {
+      const index = face * 4 + vertex, [u, v] = repeats[face];
+      uv.setXY(index, uv.getX(index) * u, uv.getY(index) * v);
+    }
+    uv.needsUpdate = true;
+    const me = new THREE.Mesh(geo, m); me.position.set(x, y + h / 2, z); me.castShadow = me.receiveShadow = true; p.add(me); return me;
+  };
+  box(s + 0.8, 1.2, s + 0.8, stone2, 0, 0, 0);
   box(s, 31, s, stone, 0, 1, 0);
   // buttress strips and slit windows
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0.9, 30, 0.9, stone2, sx * (s / 2 - 0.1), 1, sz * (s / 2 - 0.1));
@@ -21,6 +38,7 @@ export function makeTower(scene, rec, W) {
     for (const y of [9, 16, 23]) { const w = box(0.7, 2.6, 0.2, dark, fx * (s / 2 + 0.02), y, fz * (s / 2 + 0.02)); w.rotation.y = a; }
     const door = f === 0 ? box(1.6, 3, 0.2, dark, fx * (s / 2 + 0.02), 0, fz * (s / 2 + 0.02)) : null; if (door) door.rotation.y = a;
   }
+  box(s + 0.6, 0.7, s + 0.6, trim, 0, 30.6, 0);
   box(s + 0.5, 0.6, s + 0.5, stone2, 0, 31.5, 0); // string course
   box(s, 5.5, s, stone, 0, 32, 0); // clock stage
   // clocks
