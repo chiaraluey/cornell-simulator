@@ -162,18 +162,21 @@ export function makeLandmarks(scene, W) {
   };
   const build = (rec, kind) => {
     const size = frame(rec); if (!size) return;
+    const length = Math.max(18, size.length - 1);
+    const portico = kind === 'goldwin' || kind === 'bailey';
+    const depth = Math.max(13, size.depth - (portico ? 9.5 : 1));
+    const collisionLength = portico ? Math.min(size.length, length + 1) : size.length;
+    const collisionDepth = portico ? Math.min(size.depth, depth + 1) : size.depth;
     const ux = Math.cos(size.angle), uz = Math.sin(size.angle), vx = -uz, vz = ux;
     rec.ring = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [
-      size.x + u * size.length / 2 * ux + v * size.depth / 2 * vx,
-      size.z + u * size.length / 2 * uz + v * size.depth / 2 * vz,
+      size.x + u * collisionLength / 2 * ux + v * collisionDepth / 2 * vx,
+      size.z + u * collisionLength / 2 * uz + v * collisionDepth / 2 * vz,
     ]);
     rec.minx = Math.min(...rec.ring.map(p => p[0])); rec.maxx = Math.max(...rec.ring.map(p => p[0]));
     rec.minz = Math.min(...rec.ring.map(p => p[1])); rec.maxz = Math.max(...rec.ring.map(p => p[1]));
     rec.cx = size.x; rec.cz = size.z; W.reindexBuilding?.(rec);
     const group = new THREE.Group(); group.name = rec.name; group.position.set(size.x, rec.base, size.z); group.rotation.y = -size.angle; scene.add(group);
-    const length = Math.max(18, size.length - 1);
-    const portico = kind === 'goldwin' || kind === 'bailey';
-    const depth = Math.max(13, size.depth - (portico ? 9.5 : 1)), total = Math.max(17, rec.top - rec.base);
+    const total = Math.max(17, rec.top - rec.base);
     const shade = stoneShades[Math.floor(Math.abs(Math.sin(rec.id * 0.001) * 43758.5453) % stoneShades.length)];
     const stone = new THREE.MeshStandardMaterial({ color: kind === 'goldwin' ? PALETTE.limestone : shade, map: stoneMap, bumpMap: stoneMap, bumpScale: 0.2, roughness: 0.96 });
     const stoneDark = new THREE.MeshStandardMaterial({ color: kind === 'goldwin' ? '#837966' : '#70685b', map: stoneMap, bumpMap: stoneMap, bumpScale: 0.2, roughness: 0.99 });
