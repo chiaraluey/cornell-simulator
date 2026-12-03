@@ -14,8 +14,10 @@ export async function loadWorld(progress) {
   const loadTex = u => new Promise(res => tl.load(u, t => { t.colorSpace = THREE.SRGBColorSpace; tick(); res(t); }));
   // CC0 photo textures from Poly Haven (castle_wall_varriation, red_brick_03, grass_ground), pre-processed by hand
   const loadImg = u => new Promise(res => { const im = new Image(); im.onload = () => (tick(), res(im)); im.onerror = () => (tick(), res(null)); im.src = u; });
-  const [aerial, outerTex, stone, brick, grass] = await Promise.all([loadTex('data/ground.jpg'), loadTex('data/outer.jpg'), loadImg('data/tex/stone.jpg'), loadImg('data/tex/brick.jpg'), loadTex('data/tex/grass.jpg')]);
-  grass.colorSpace = THREE.NoColorSpace; grass.wrapS = grass.wrapT = THREE.RepeatWrapping; grass.anisotropy = 8;
+  const [aerial, outerTex, stone, brick, grassImg] = await Promise.all([loadTex('data/ground.jpg'), loadTex('data/outer.jpg'), loadImg('data/tex/stone.jpg'), loadImg('data/tex/brick.jpg'), loadImg('data/tex/grass.jpg')]);
+  // a missing photo falls back to neutral gray (the shader doubles it) instead of blocking the load
+  const grass = grassImg ? new THREE.Texture(grassImg) : new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+  grass.needsUpdate = true; grass.colorSpace = THREE.NoColorSpace; grass.wrapS = grass.wrapT = THREE.RepeatWrapping; grass.anisotropy = 8;
   return { world, terr, outer, trees, aerial, outerTex, photos: { stone, brick }, grass };
 }
 
