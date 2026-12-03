@@ -180,7 +180,7 @@ title.classList.add('live'); $('note').textContent = softGPU ? 'Graphics acceler
 bar.style.width = '100%';
 const fade = (fn) => { $('fade').classList.add('on'); setTimeout(() => { fn(); $('fade').classList.remove('on'); }, 380); };
 function start() {
-  if (started) return; started = true; audio.unlock(settings.sound);
+  if (started) return; started = true; audio.unlock(settings.sound); showHints();
   cam.intro = INTRO; document.body.classList.add('cine');
   fade(() => { title.classList.add('off'); $('hud').hidden = false; $('lookPanel').hidden = true; });
   if (!store.welcomed) { store.welcomed = true; save(); setTimeout(() => { $('welcome').hidden = false; }, INTRO * 1000); return; }
@@ -326,7 +326,10 @@ function setMode(m) {
   $('keys').innerHTML = m === 'fly' ? '<kbd>Space</kbd> up <kbd>Q</kbd> down <kbd>Shift</kbd> fast <kbd>H</kbd> all controls'
     : m === 'bike' ? '<kbd>W</kbd> pedal <kbd>S</kbd> brake <kbd>A D</kbd> steer <kbd>H</kbd> all controls'
       : '<kbd>E</kbd> interact <kbd>B</kbd> bucket list <kbd>H</kbd> all controls';
+  showHints();
 }
+let hintT = 0;
+function showHints() { $('keys').classList.remove('quiet'); clearTimeout(hintT); hintT = setTimeout(() => $('keys').classList.add('quiet'), 25000); }
 $('modes').onclick = e => { const m = e.target.closest('button')?.dataset.m; if (m) setMode(m); };
 
 // ---------- input ----------
@@ -425,7 +428,7 @@ function drawMini() {
   const ry = settings.north ? 0 : cam.yaw;
   mctx.translate(S / 2, S / 2); mctx.rotate(ry); const k = S / span;
   mctx.drawImage(mapImg, (P.pos.x - ix0) * sx - span / 2 * sx, (P.pos.z - iz0) * sz - span / 2 * sz, span * sx, span * sz, -S / 2, -S / 2, S, S);
-  mctx.fillStyle = '#fff'; mctx.font = '600 20px "Public Sans", system-ui'; mctx.textAlign = 'center'; mctx.shadowColor = '#000'; mctx.shadowBlur = 6;
+  mctx.fillStyle = '#fff'; mctx.font = '600 20px -apple-system, BlinkMacSystemFont, system-ui, sans-serif'; mctx.textAlign = 'center'; mctx.shadowColor = '#000'; mctx.shadowBlur = 6;
   const nx = (tower.x - P.pos.x) * k, nz = (tower.z - P.pos.z) * k;
   if (Math.hypot(nx, nz) < S / 2 - 12) { mctx.fillStyle = '#b31b1b'; mctx.beginPath(); mctx.arc(nx, nz, 7, 0, 7); mctx.fill(); }
   for (const n of npcs) if (n.root.visible) { const x = (n.root.position.x - P.pos.x) * k, z = (n.root.position.z - P.pos.z) * k; mctx.fillStyle = 'rgba(255,255,255,.7)'; mctx.fillRect(x - 2, z - 2, 4, 4); }
@@ -450,7 +453,7 @@ function drawBig() {
   const s = Math.min((w - 40) / (ix1 - ix0), (h - 80) / (iz1 - iz0)), mw = (ix1 - ix0) * s, mh = (iz1 - iz0) * s, ox = (w - mw) / 2, oy = (h - mh) / 2 - 10;
   bmRect = { ox, oy, s, w, h };
   bctx.drawImage(mapImg, ox, oy, mw, mh);
-  bctx.font = '500 12px "Public Sans", system-ui'; bctx.textAlign = 'center';
+  bctx.font = '500 12px -apple-system, BlinkMacSystemFont, system-ui, sans-serif'; bctx.textAlign = 'center';
   for (const p of PLACES) if (p.area || BIG.has(p.name)) { const x = ox + (p.x - ix0) * s, y = oy + (p.z - iz0) * s; bctx.fillStyle = 'rgba(0,0,0,.55)'; const tw = bctx.measureText(p.name).width + 10; bctx.fillRect(x - tw / 2, y - 9, tw, 18); bctx.fillStyle = p.area ? '#fff' : '#ffd7d7'; bctx.fillText(p.name, x, y + 4); }
   const px = ox + (P.pos.x - ix0) * s, py = oy + (P.pos.z - iz0) * s;
   bctx.fillStyle = '#b31b1b'; bctx.strokeStyle = '#fff'; bctx.lineWidth = 3; bctx.beginPath(); bctx.arc(px, py, 8, 0, 7); bctx.fill(); bctx.stroke();
@@ -472,7 +475,7 @@ function updateLabels() {
   const px = (v3.x + 1) / 2 * innerWidth, py = (1 - v3.y) / 2 * innerHeight, pw = Math.max(90, innerHeight / Math.max(1, cam.cur ?? cam.dist) * 0.9);
   if (show) for (const l of LBL) {
     const d = Math.hypot(l.x - camera.position.x, l.z - camera.position.z);
-    if (d > (l.big ? range * 1.6 : l.area ? range * 2 : P.mode === 'fly' ? 250 : range) || d < 8) continue;
+    if (d > (l.big ? range * 1.6 : l.area ? (P.mode === 'fly' ? range * 2 : 0) : P.mode === 'fly' ? 250 : 110) || d < 8) continue;
     v3.set(l.x, l.y, l.z).project(camera); if (v3.z > 1 || Math.abs(v3.x) > 1.05 || Math.abs(v3.y) > 1.05) continue;
     const sx = (v3.x + 1) / 2 * innerWidth, sy = (1 - v3.y) / 2 * innerHeight;
     if (player.visible && Math.abs(sx - px) < pw && Math.abs(sy - py) < pw * 1.4) continue;
@@ -482,8 +485,8 @@ function updateLabels() {
   const placed = [];
   let n = 0;
   for (const c of cands) {
-    if (n >= (P.mode === 'fly' ? 16 : 10)) break;
-    if (placed.some(p => Math.abs(p.x - c.sx) < 110 && Math.abs(p.y - c.sy) < 22)) continue;
+    if (n >= (P.mode === 'fly' ? 7 : 3)) break;
+    if (placed.some(p => Math.abs(p.x - c.sx) < 180 && Math.abs(p.y - c.sy) < 40)) continue;
     placed.push({ x: c.sx, y: c.sy });
     let el = pool[n]; if (!el) { el = document.createElement('div'); el.className = 'lbl'; labelDiv.appendChild(el); pool.push(el); }
     if (el.textContent !== c.l.name) el.textContent = c.l.name;
@@ -533,6 +536,7 @@ const _cd = new THREE.Vector3();
 function updateCompass() {
   const w = $('compass').clientWidth; camera.getWorldDirection(_cd);
   const head = Math.atan2(_cd.x, -_cd.z), tgt = C.raceTarget;
+  $('compass').hidden = !tgt; if (!tgt) return;
   compass.goal.el.textContent = tgt ? tgt.name : ''; if (tgt) { compass.goal.x = tgt.x; compass.goal.z = tgt.z; }
   for (const it of compass.items) {
     if (it === compass.goal && !tgt) { it.el.style.display = 'none'; continue; }
