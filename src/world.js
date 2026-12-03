@@ -102,7 +102,12 @@ function facadeTextures(style, photos) {
     const g = cv.getContext('2d');
     let seed = 11 + style.length * 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     g.fillStyle = lit ? '#000' : '#fff'; g.fillRect(0, 0, N, N);
-    if (!lit && photos?.[style]) { for (let y = 0; y < N; y += C) for (let x = 0; x < N; x += C) g.drawImage(photos[style], x, y, C, C); } // photographed masonry (grey, tinted per building)
+    if (!lit && photos?.[style]) {
+      g.fillStyle = '#d4c7ad'; g.fillRect(0, 0, N, N);
+      g.filter = 'saturate(45%) contrast(68%) brightness(116%)';
+      for (let y = 0; y < N; y += C) for (let x = 0; x < N; x += C) g.drawImage(photos[style], x, y, C, C);
+      g.filter = 'none';
+    } // softened photographed masonry, tinted per building
     else if (!lit) { // wall surface detail (kept in the alpha=wall region)
       if (style === 'stone') for (let y = 0; y < N; y += 16) for (let x = (y / 16 % 2) * 22; x < N; x += 44) { const v = 222 + rnd() * 30; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x + 1, y + 1, 42, 14); }
       if (style === 'brick') for (let y = 0; y < N; y += 8) for (let x = (y / 8 % 2) * 11; x < N; x += 22) { const v = 205 + rnd() * 50; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x + 1, y + 1, 20, 6); }
@@ -110,7 +115,7 @@ function facadeTextures(style, photos) {
       if (style === 'modern') for (let x = 0; x < N; x += 64) { g.fillStyle = '#e8e8e8'; g.fillRect(x, 0, 2, N); }
     }
     const glass = (x, y, w, h) => {
-      if (lit) { const on = rnd() < 0.3; g.fillStyle = on ? `hsl(${36 + rnd() * 12},${75 + rnd() * 20}%,${58 + rnd() * 18}%)` : '#000'; g.fillRect(x, y, w, h); return; }
+      if (lit) { const on = rnd() < 0.6; g.fillStyle = on ? `hsl(${36 + rnd() * 12},${75 + rnd() * 20}%,${58 + rnd() * 18}%)` : '#000'; g.fillRect(x, y, w, h); return; }
       const gr = g.createLinearGradient(x, y, x + w * 0.4, y + h); gr.addColorStop(0, '#6f8597'); gr.addColorStop(0.45, '#2d3a47'); gr.addColorStop(1, '#1d252e');
       g.fillStyle = gr; g.fillRect(x, y, w, h);
     };
@@ -184,12 +189,18 @@ const tintByMask = mat => {
 const HIST = new Set(['Morrill Hall', 'White Hall', 'McGraw Hall', 'Uris Library', 'Lincoln Hall', 'Franklin Hall', 'Tjaden Hall', 'Stimson Hall', 'Sage Hall',
   'Sage Chapel', 'Barnes Hall', 'Willard Straight Hall', 'Risley Hall', 'Balch Hall', 'Anabel Taylor Hall', 'Myron Taylor Hall', 'Boardman Hall', 'Cascadilla Hall',
   'Lyon Hall', 'McFaddin Hall', 'Boldt Hall', 'Boldt Tower', 'Baker Tower', 'Founders Hall', 'North Baker Hall', 'South Baker Hall', 'Sheldon Court', 'Llenroc', 'A.D. White House']);
+export const PALETTE = {
+  limestone: '#cbbfa6',
+  brick: '#9c4a36',
+  slate: '#424c49',
+  trim: '#e0d4bb',
+};
 const PAL = {
-  hist: ['#aaa597', '#b3ad9f', '#a19c90', '#bab3a4', '#9b968b'],
-  stone: ['#b3aa99', '#a39c8e', '#bdb6a8', '#979084', '#aea594', '#c2bcae', '#8c867c'],
-  brick: ['#8e4a3a', '#9c5a45', '#7f4335'],
+  hist: ['#908674', '#9a8f7c', '#a1947f', '#978a76', '#a99d86'],
+  stone: ['#cbbfa6', '#c4b79d', '#d2c5aa', '#bdb096', '#c8b99e', '#d4c8ae', '#b7a98f'],
+  brick: ['#9c4a36', '#a6533d', '#914432', '#a45a43'],
   modern: ['#c9c9c4', '#a7aaa8', '#d8d4cc', '#8d9396'],
-  house: ['#e7e2d6', '#d9d2c1', '#c8cfd4', '#b9c4b5', '#e3d4bd', '#a9b3bd', '#d6c3a6', '#f1eee6', '#8d5b4c'],
+  house: ['#d7c3ad', '#c9b6a4', '#c4c8c2', '#b9c6b4', '#d9c9ae', '#b8c4cd', '#d2bfa2', '#e2ddd1', '#c18e7c'],
 };
 const hash = n => { const s = Math.sin(n * 12.9898) * 43758.5453; return s - Math.floor(s); };
 
@@ -263,7 +274,7 @@ export function buildWorld(scene, data, opts) {
   const blds = [];
   const col = new THREE.Color();
   const UVx = x => (x - ix0) / (ix1 - ix0), UVz = z => 1 - (z - iz0) / (iz1 - iz0);
-  const skipNames = new Set(['McGraw Tower']);
+  const skipNames = new Set(['McGraw Tower', 'Uris Library', 'Willard Straight Hall', 'Sage Chapel', 'Goldwin Smith Hall', 'Bailey Hall', 'Morrill Hall', 'McGraw Hall', 'White Hall']);
   for (const b of world.buildings) {
     const hist = HIST.has(b.n);
     if (hist && !b.g && b.r.length >= 8) addRidge(b);
@@ -293,14 +304,14 @@ export function buildWorld(scene, data, opts) {
     const h = hash(b.id % 100000);
     let pal = PAL.stone;
     if (hist) pal = PAL.hist; else if (rec.kind === 1) pal = PAL.house; else if (rec.kind === 3) pal = ['#dfe8e6']; else if (b.t - b.b > 30 && h > 0.5) pal = PAL.modern; else if (h < 0.12) pal = PAL.brick; else if (h > 0.8) pal = PAL.modern;
-    col.set(pal[Math.floor(hash(b.id * 7 % 10007) * pal.length)]).convertSRGBToLinear().multiplyScalar(hist ? 1.75 : 1.3);
+    col.set(pal[Math.floor(hash(b.id * 7 % 10007) * pal.length)]).convertSRGBToLinear().multiplyScalar(hist ? 1.2 : 1.12);
     const st = rec.kind === 1 ? 3 : pal === PAL.brick ? 1 : pal === PAL.modern ? 2 : rec.kind === 3 ? 2 : 0, A = WA[st];
     const flatTop = !b.g && rec.kind !== 1;
     const h2 = hash(b.id * 3 % 9973);
-    if (hist) rcol.set(['#5d636b', '#676c73', '#575c63'][Math.floor(h2 * 3)]);
-    else if (b.g) rcol.set(rec.kind === 1 ? ['#5b5f66', '#6e5a4e', '#4a4f57', '#7a3f33', '#3f4247'][Math.floor(h2 * 5)] : ['#4f5358', '#5d6268', '#58504a', '#4d6a5e'][Math.floor(h2 * 4)]);
-    else rcol.set(['#8d8f91', '#9a9b98', '#7b7e82', '#a5a29b', '#6f7378'][Math.floor(h2 * 5)]);
-    const corn = col.clone().multiplyScalar(1.08);
+    if (hist) rcol.set(['#454e4b', '#505752', '#414b48'][Math.floor(h2 * 3)]);
+    else if (b.g) rcol.set(rec.kind === 1 ? ['#414b49', '#55574e', '#4b514c', '#55463e', '#3b4643'][Math.floor(h2 * 5)] : ['#3b4645', '#48524e', '#4a4b43', '#405b50'][Math.floor(h2 * 4)]);
+    else rcol.set(['#424c49', '#4b5550', '#3d4845', '#51584f', '#3d4545'][Math.floor(h2 * 5)]);
+    const corn = new THREE.Color(PALETTE.trim).convertSRGBToLinear();
     const floorH = rec.kind === 1 ? 2.9 : 3.6, bay = rec.kind === 1 ? 3.4 : 3.8;
     let u0 = hash(b.id) * 8;
     for (let i = 0; i < ring.length; i++) {
@@ -573,7 +584,15 @@ function buildTrees(scene, bytes, terrain, opts, buildingAt) {
       const tr = 0.12 + t.h * 0.012;
       m.compose(p.set(t.x, y - 0.3, t.z), q.identity(), s.set(tr, Math.max(1.5, t.h - t.r * 1.1), tr)); trunks.setMatrixAt(i, m);
     });
-    const tint = (t) => {
+    const tint = (t, conifer = false) => {
+      if (conifer) return c.set('#274b38').offsetHSL((t.c[0] % 9 - 4) * 0.003, 0.02, (t.c[1] % 9 - 4) * 0.006);
+      const fall = Math.sin(t.x * 13.17 + t.z * 47.77) * 43758.5453;
+      const season = fall - Math.floor(fall);
+      if (season < 0.55) {
+        const leaves = ['#d9772b', '#b8402a', '#e0b23a'];
+        const hue = Math.sin(t.x * 5.7 + t.z * 11.9) * 0.012;
+        return c.set(leaves[Math.floor(season / 0.55 * leaves.length)]).offsetHSL(hue, 0.025, 0.015);
+      }
       const k = 1.25; c.setRGB(Math.min(1, t.c[0] / 255 * k), Math.min(1, t.c[1] / 255 * k * 1.05), Math.min(1, t.c[2] / 255 * k)).convertSRGBToLinear();
       const hsl = {}; c.getHSL(hsl); c.setHSL(0.2 + (hsl.h - 0.2) * 0.35 + (t.c[0] % 7) * 0.006, Math.max(0.32, Math.min(0.6, hsl.s * 1.3)), Math.min(0.2, Math.max(0.07, hsl.l * 1.05))); return c;
     };
@@ -585,7 +604,7 @@ function buildTrees(scene, bytes, terrain, opts, buildingAt) {
     con.forEach((t, i) => {
       const r = Math.min(t.r, t.h * 0.3);
       e.set(0, t.z * 11 % 6.28, 0); q.setFromEuler(e);
-      m.compose(p.set(t.x, t.y + t.h * 0.12, t.z), q, s.set(r, t.h * 0.9, r)); cones.setMatrixAt(i, m); cones.setColorAt(i, tint(t));
+      m.compose(p.set(t.x, t.y + t.h * 0.12, t.z), q, s.set(r, t.h * 0.9, r)); cones.setMatrixAt(i, m); cones.setColorAt(i, tint(t, true));
     });
     for (const im of [crowns, cones, trunks]) { im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); im.frustumCulled = true; group.add(im); }
     list.push({ x: cx / arr.length, z: cz / arr.length, crowns, cones, trunks });

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { loadWorld, buildWorld, snowUniform } from './world.js';
-import { makeSky, ithacaParts, ithacaDate } from './sky.js';
+import { makeSky, ithacaParts, ithacaDate, goldenHourMinute } from './sky.js';
 import { makeHistory } from './history.js';
 import { makePerson, setLook, animatePerson, LOOK_OPTS, randomLook, finishPeople, dropPerson } from './character.js';
 import { makeTower } from './tower.js';
+import { makeLandmarks } from './landmarks.js';
 import { Audio } from './audio.js';
 import { makeCornell } from './cornell.js';
 import { makeLamps } from './lamps.js';
@@ -57,8 +58,8 @@ const grade = new ShaderPass({
       vec2 o = d * r2 * 0.012;
       vec3 c = vec3(texture2D(tDiffuse, vUv + o).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - o).b);
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c = mix(vec3(l), c, 1.12 - 0.12 * night - 0.1 * wet);
-      c = mix(c, c * c * (3.0 - 2.0 * c), 0.32);
+      c = mix(vec3(l), c, 1.18 - 0.12 * night - 0.1 * wet);
+      c = mix(c, c * c * (3.0 - 2.0 * c), 0.34);
       c += mix(vec3(-0.012, 0.004, 0.022), vec3(0.03, 0.012, -0.018), smoothstep(0.15, 0.85, l)) * (1.0 - 0.5 * night);
       c *= 1.0 - 0.42 * pow(r2 * 2.2, 1.35);
       c += (h(vUv * 1024.0 + fract(t) * 91.7) - 0.5) * (0.022 + 0.02 * night);
@@ -86,7 +87,12 @@ const P = { pos: player.position, vy: 0, yaw: 0, heading: 0, speed: 0, mode: 'wa
 const cam = { view: 0, side: 1, fp: false, yaw: 0, pitch: 0.28, dist: 6, target: new THREE.Vector3(), dragging: false, lastDrag: -10 };
 const keys = new Set();
 let W = null, tower = null, started = false, titleT = 0;
-const timeS = { real: true, min: 720, dayOff: 0 };
+const savedTime = store.time;
+const timeS = {
+  real: savedTime ? !!savedTime.real : false,
+  min: Number.isFinite(savedTime?.min) ? savedTime.min : goldenHourMinute(),
+  dayOff: Number.isFinite(savedTime?.dayOff) ? savedTime.dayOff : 0,
+};
 const wx = { real: true, kind: 'clear', live: null, snowGround: false };
 
 // ---------- loading ----------
@@ -95,6 +101,7 @@ const data = await loadWorld(f => { bar.style.width = (f * 92).toFixed(0) + '%';
 $('note').textContent = 'Building Ithaca';
 await new Promise(r => setTimeout(r, 30));
 W = buildWorld(scene, data, settings);
+const landmarks = makeLandmarks(scene, W);
 const lamps = await makeLamps(scene, W);
 const lantern = new THREE.PointLight('#ffd3a0', 0, 45, 1.5); scene.add(lantern);
 const tRec = W.blds.find(b => b.name === 'McGraw Tower');
@@ -242,16 +249,19 @@ function go(p) {
 
 // time + weather
 const tod = $('tod');
+const saveTime = () => { store.time = { ...timeS }; save(); };
+tod.value = timeS.min;
+$('realTime').checked = timeS.real;
 function simDate() {
   if (timeS.real) return new Date();
   const now = ithacaParts(new Date()), base = new Date(Date.UTC(now.y, now.mo - 1, now.d + timeS.dayOff));
   return ithacaDate(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), timeS.min);
 }
 const fmtT = m => { const h = Math.floor(m / 60) % 24, mm = String(Math.floor(m % 60)).padStart(2, '0'); return `${(h + 11) % 12 + 1}:${mm} ${h < 12 ? 'AM' : 'PM'}`; };
-$('realTime').onchange = e => { timeS.real = e.target.checked; if (!timeS.real) { timeS.min = ithacaParts(new Date()).min; timeS.dayOff = 0; } };
-tod.oninput = () => { timeS.real = false; $('realTime').checked = false; timeS.min = +tod.value; };
-$('dPrev').onclick = () => { if (timeS.real) { timeS.real = false; $('realTime').checked = false; timeS.min = ithacaParts(new Date()).min; } timeS.dayOff--; };
-$('dNext').onclick = () => { if (timeS.real) { timeS.real = false; $('realTime').checked = false; timeS.min = ithacaParts(new Date()).min; } timeS.dayOff++; };
+$('realTime').onchange = e => { timeS.real = e.target.checked; if (!timeS.real) { timeS.min = ithacaParts(new Date()).min; timeS.dayOff = 0; } saveTime(); };
+tod.oninput = () => { timeS.real = false; $('realTime').checked = false; timeS.min = +tod.value; saveTime(); };
+$('dPrev').onclick = () => { if (timeS.real) { timeS.real = false; $('realTime').checked = false; timeS.min = ithacaParts(new Date()).min; } timeS.dayOff--; saveTime(); };
+$('dNext').onclick = () => { if (timeS.real) { timeS.real = false; $('realTime').checked = false; timeS.min = ithacaParts(new Date()).min; } timeS.dayOff++; saveTime(); };
 const WXN = { clear: 'Clear', cloudy: 'Cloudy', rain: 'Rain', snow: 'Snow', storm: 'Thunderstorm' };
 const wxBtns = [...$('wxSeg').children];
 const setWx = k => { wx.kind = k; wx.dirty = true; if (k === 'snow' && !wx.snowGround) { wx.snowGround = true; $('snowGround').checked = true; } wxBtns.forEach(b => b.classList.toggle('on', b.dataset.w === k)); audio.weather(k); };
@@ -654,7 +664,7 @@ function updateCamera(dt) {
 
 // ---------- main loop ----------
 const C = makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, store, save, settings, wx, sky,
-  setTime: m => { timeS.real = false; $('realTime').checked = false; timeS.min = m; },
+  setTime: m => { timeS.real = false; $('realTime').checked = false; timeS.min = m; saveTime(); },
   setSnow: v => { wx.snowGround = v; $('snowGround').checked = v; } });
 S = makePeople({ scene, camera, P, npcs, PLACES, toast, wx, C, player, timeMin: () => ithacaParts(simDate()).min, placeName: () => $('placeName').textContent });
 const hist = makeHistory({ PLACES, P, statues: C.statues });
@@ -681,6 +691,7 @@ function loop(now) {
   const sc = sky.sun.shadow.camera; if (sc.right !== ext) { sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix(); }
   sky.update(date, wx.kind, focus); sky.tickPrecip(dt, camera.position);
   W.wallMat.emissiveIntensity = sky.state.night * 1.4;
+  landmarks.setNight(sky.state.night);
   lamps.update(sky.state.night);
   lantern.position.set(P.pos.x, P.pos.y + 3.2, P.pos.z); lantern.intensity = started && P.mode !== 'fly' ? sky.state.night * 60 : 0;
   bloom.strength = 0.12 + 0.55 * sky.state.night;

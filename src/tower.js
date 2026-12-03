@@ -8,9 +8,9 @@ export function makeTower(scene, rec, W) {
   const cx = rec.cx, cz = rec.cz, s = Math.min(9, Math.max(6.5, best)), base = W.terrain.at(cx, cz);
   const H = 52.7, g = new THREE.Group(); g.position.set(cx, base, cz); g.rotation.y = -ang; scene.add(g);
   rec.base = base - 2; rec.top = base + H; rec.custom = true;
-  const stone = new THREE.MeshStandardMaterial({ color: '#b5a78d', roughness: 0.92 });
-  const stone2 = new THREE.MeshStandardMaterial({ color: '#a39478', roughness: 0.95 });
-  const dark = new THREE.MeshStandardMaterial({ color: '#2a2622', roughness: 0.9 });
+  const stone = new THREE.MeshStandardMaterial({ color: '#cbbfa6', roughness: 0.92 });
+  const stone2 = new THREE.MeshStandardMaterial({ color: '#a99b82', roughness: 0.95 });
+  const dark = new THREE.MeshStandardMaterial({ color: '#424c49', roughness: 0.9 });
   const box = (w, h, d, m, x, y, z, p = g) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y + h / 2, z); me.castShadow = me.receiveShadow = true; p.add(me); return me; };
   box(s + 0.8, 2, s + 0.8, stone2, 0, -1, 0);
   box(s, 31, s, stone, 0, 1, 0);
@@ -57,14 +57,15 @@ export function makeTower(scene, rec, W) {
   }
   box(s - 1, 0.3, 0.3, dark, 0, floorH + 5.5, 0); const beam = box(0.3, 0.3, s - 1, dark, 0, floorH + 5.5, 0);
   // lantern + roof
-  const oct = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.43, s * 0.47, 5, 8), stone); oct.position.y = floorH + 8.4 + 2.5; oct.rotation.y = Math.PI / 8; oct.castShadow = true; g.add(oct);
-  for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + Math.PI / 8; const w = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.4, 0.2), dark); w.position.set(Math.sin(a) * s * 0.45, floorH + 10.6, Math.cos(a) * s * 0.45); w.rotation.y = a; g.add(w); }
+  const oct = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.43, s * 0.47, 2.5, 8), stone); oct.position.y = floorH + 8.1 + 1.25; oct.rotation.y = Math.PI / 8; oct.castShadow = true; g.add(oct);
+  for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + Math.PI / 8; const w = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.4, 0.2), dark); w.position.set(Math.sin(a) * s * 0.45, floorH + 9.5, Math.cos(a) * s * 0.45); w.rotation.y = a; g.add(w); }
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 2.6, 6), stone); pin.position.set(sx * (s / 2 - 0.3), floorH + 9.7, sz * (s / 2 - 0.3)); g.add(pin);
     const cap = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.8, 6), stone2); cap.position.set(sx * (s / 2 - 0.3), floorH + 11.9, sz * (s / 2 - 0.3)); g.add(cap);
   }
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(s * 0.48, H - (floorH + 13.4), 8), new THREE.MeshStandardMaterial({ color: '#8c8170', roughness: 0.85 }));
-  roof.position.y = floorH + 13.4 + (H - floorH - 13.4) / 2; roof.rotation.y = Math.PI / 8; roof.castShadow = true; g.add(roof);
+  const spireStart = floorH + 10.6, spireHeight = H - spireStart;
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(s * 0.62, spireHeight, 8), new THREE.MeshStandardMaterial({ color: '#424c49', roughness: 0.85 }));
+  roof.position.y = spireStart + spireHeight / 2; roof.rotation.y = Math.PI / 8; roof.castShadow = true; g.add(roof);
   const fin = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 2.2, 5), dark); fin.position.y = H + 1; g.add(fin);
 
   const floorY = base + floorH, half = s / 2 - pw - 0.25;
