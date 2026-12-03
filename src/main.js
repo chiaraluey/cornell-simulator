@@ -250,7 +250,7 @@ function go(p) {
 
 // time + weather
 const tod = $('tod');
-const saveTime = () => { store.time = { ...timeS }; save(); };
+const saveTime = () => { if (timeS.real) timeS.dayOff = 0; store.time = { ...timeS }; save(); };
 tod.value = timeS.min;
 $('realTime').checked = timeS.real;
 function simDate() {
@@ -259,7 +259,7 @@ function simDate() {
   return ithacaDate(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), timeS.min);
 }
 const fmtT = m => { const h = Math.floor(m / 60) % 24, mm = String(Math.floor(m % 60)).padStart(2, '0'); return `${(h + 11) % 12 + 1}:${mm} ${h < 12 ? 'AM' : 'PM'}`; };
-$('realTime').onchange = e => { timeS.real = e.target.checked; if (!timeS.real) { timeS.min = ithacaParts(new Date()).min; timeS.dayOff = 0; } saveTime(); };
+$('realTime').onchange = e => { timeS.real = e.target.checked; timeS.dayOff = 0; if (!timeS.real) timeS.min = ithacaParts(new Date()).min; saveTime(); };
 tod.oninput = () => { timeS.real = false; $('realTime').checked = false; timeS.min = +tod.value; saveTime(); };
 $('dPrev').onclick = () => { if (timeS.real) { timeS.real = false; $('realTime').checked = false; timeS.min = ithacaParts(new Date()).min; } timeS.dayOff--; saveTime(); };
 $('dNext').onclick = () => { if (timeS.real) { timeS.real = false; $('realTime').checked = false; timeS.min = ithacaParts(new Date()).min; } timeS.dayOff++; saveTime(); };
