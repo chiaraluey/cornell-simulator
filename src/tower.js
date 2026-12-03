@@ -105,7 +105,7 @@ export function makeTower(scene, rec, W, plaza) {
       const a = angle + offset, x = cx + Math.sin(a) * d, z = cz + Math.cos(a) * d;
       if (clearAt(x, z)) return [x, z];
     }
-    throw new Error('No building-free ground exit near McGraw Tower');
+    return toWorld(0, s / 2 + 3);
   };
   return {
     x: cx, z: cz, r: s / 2, faceYaw: -ang, baseY: base, topY: base + H, floorY, group: g,
