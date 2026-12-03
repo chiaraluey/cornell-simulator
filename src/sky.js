@@ -25,6 +25,18 @@ export function ithacaDate(y, mo, d, min) { // Ithaca local -> Date
   let o = off; if (o > 720) o -= 1440; if (o < -720) o += 1440;
   return new Date(guess.getTime() - o * 60000);
 }
+export function goldenHourMinute(date = new Date()) {
+  const { y, mo, d } = ithacaParts(date), target = 10 * Math.PI / 180;
+  let best = 16 * 60, error = Infinity;
+  for (let min = 0; min < 1440; min++) {
+    const { alt, az } = sunPos(ithacaDate(y, mo, d, min));
+    const compassAz = (az + Math.PI * 2) % (Math.PI * 2);
+    if (compassAz <= Math.PI) continue;
+    const nextError = Math.abs(alt - target);
+    if (nextError < error) { best = min; error = nextError; }
+  }
+  return best;
+}
 
 const _r = new THREE.Vector3(), _u = new THREE.Vector3(), _f = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 export function makeSky(scene, renderer) {
@@ -35,7 +47,7 @@ export function makeSky(scene, renderer) {
   sun.shadow.mapSize.set(2048, 2048); const sc = sun.shadow.camera; sc.left = sc.bottom = -140; sc.right = sc.top = 140; sc.near = 1; sc.far = 1400;
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
   scene.add(sun, sun.target);
-  const hemi = new THREE.HemisphereLight('#bcd4ff', '#5a5040', 0.9); scene.add(hemi);
+  const hemi = new THREE.HemisphereLight('#fff0d7', '#766552', 1.2); scene.add(hemi);
   // stars
   const sg = new THREE.BufferGeometry(), sp = [];
   for (let i = 0; i < 2500; i++) { const v = new THREE.Vector3().randomDirection(); if (v.y < 0.02) v.y = -v.y + 0.02; v.multiplyScalar(30000); sp.push(v.x, v.y, v.z); }
@@ -104,11 +116,12 @@ export function makeSky(scene, renderer) {
       sun.position.copy(_f).addScaledVector(ld, 600); sun.target.position.copy(_f);
     }
     sun.intensity = (cloudy ? 0.8 : 2.3) * day + (cloudy ? 0.35 : 0.7) * state.night;
-    sun.color.set('#fff6ea').lerp(new THREE.Color('#ffb070'), golden * day).lerp(new THREE.Color('#8fa6d6'), state.night);
-    hemi.intensity = (cloudy ? 1.0 : 0.6) * day + 0.6 * state.night;
-    hemi.color.set('#bcd4ff').lerp(new THREE.Color('#7085b8'), state.night);
+    sun.color.set('#fffaf0').lerp(new THREE.Color('#ffd9a8'), golden * day).lerp(new THREE.Color('#8fa6d6'), state.night);
+    hemi.intensity = (cloudy ? 1.25 : 1.0) * day + 0.8 * state.night;
+    hemi.color.set('#fff0d7').lerp(new THREE.Color('#8290ad'), state.night);
+    hemi.groundColor.set('#89735d').lerp(new THREE.Color('#454c5d'), state.night);
     renderer.toneMappingExposure = 0.8 + 0.1 * day;
-    const nightC = new THREE.Color('#2b3550'), duskC = new THREE.Color('#ffc59a');
+    const nightC = new THREE.Color('#2b3550'), duskC = new THREE.Color('#ffd5ad');
     cu.lit.value.set('#ffffff').lerp(duskC, golden * day * 0.8).lerp(nightC, state.night);
     cu.shade.value.set('#8f99a6').lerp(new THREE.Color('#b08a7c'), golden * day * 0.5).lerp(new THREE.Color('#0b0f17'), state.night);
     const now = performance.now(), fdt = Math.min(1, (now - lastT) / 1000); lastT = now;
@@ -116,9 +129,9 @@ export function makeSky(scene, renderer) {
     const fl = flashT > 0 ? (Math.sin(flashT * 60) > 0 ? 1 : 0.3) * flashT / 0.35 : 0; flashT = Math.max(0, flashT - fdt);
     hemi.intensity += fl * 3; cu.lit.value.lerp(new THREE.Color('#e8eeff'), fl);
     stars.material.opacity = state.night * (cloudy ? 0.1 : 0.9);
-    const fc = fogDay.clone().lerp(fogDusk, golden * day * 0.7).lerp(fogNight, state.night);
-    if (cloudy) fc.lerp(fogGrey.clone().multiplyScalar(0.25 + 0.75 * day), 0.6);
-    scene.fog.color.copy(fc);
+    const horizon = fogDay.clone().lerp(fogDusk, golden * day).lerp(fogNight, state.night);
+    if (cloudy) horizon.lerp(fogGrey, 0.5);
+    scene.fog.color.copy(horizon);
     const wet = wx === 'rain' || storm;
     scene.fog.near = wx === 'snow' || wet ? 60 : 600; scene.fog.far = wx === 'snow' ? 1100 : storm ? 1500 : wet ? 2200 : cloudy ? 6000 : 11000;
     scene.background = null;
