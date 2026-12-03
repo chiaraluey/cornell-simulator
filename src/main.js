@@ -49,9 +49,9 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.55, 0.85);
 composer.addPass(bloom); composer.addPass(new OutputPass());
 // Film look: gentle S-curve, teal shadows and warm highlights, lens fringing, vignette and grain.
 const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, t: { value: 0 }, night: { value: 0 }, wet: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, t: { value: 0 }, night: { value: 0 }, wet: { value: 0 }, lowSun: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float t, night, wet; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float t, night, wet, lowSun; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       vec2 d = vUv - 0.5; float r2 = dot(d, d);
@@ -61,6 +61,7 @@ const grade = new ShaderPass({
       c = mix(vec3(l), c, 1.18 - 0.12 * night - 0.1 * wet);
       c = mix(c, c * c * (3.0 - 2.0 * c), 0.34);
       c += mix(vec3(-0.012, 0.004, 0.022), vec3(0.03, 0.012, -0.018), smoothstep(0.15, 0.85, l)) * (1.0 - 0.5 * night);
+      c += lowSun * smoothstep(0.38, 0.88, l) * vec3(0.09, 0.045, 0.015);
       c *= 1.0 - 0.42 * pow(r2 * 2.2, 1.35);
       c += (h(vUv * 1024.0 + fract(t) * 91.7) - 0.5) * (0.022 + 0.02 * night);
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
@@ -696,6 +697,7 @@ function loop(now) {
   lantern.position.set(P.pos.x, P.pos.y + 3.2, P.pos.z); lantern.intensity = started && P.mode !== 'fly' ? sky.state.night * 60 : 0;
   bloom.strength = 0.12 + 0.55 * sky.state.night;
   grade.uniforms.t.value = now / 1000; grade.uniforms.night.value = sky.state.night; grade.uniforms.wet.value = wx.kind === 'rain' || wx.kind === 'storm' ? 1 : 0;
+  grade.uniforms.lowSun.value = (1 - THREE.MathUtils.smoothstep(sky.state.alt, 0, 12 * Math.PI / 180)) * (1 - sky.state.night);
   const sm = settings.q === 'ultra' ? 4096 : 2048; if (sky.sun.shadow.mapSize.x !== sm) { sky.sun.shadow.mapSize.setScalar(sm); sky.sun.shadow.map?.dispose(); sky.sun.shadow.map = null; }
   snowUniform.value += ((wx.snowGround ? 1 : 0) - snowUniform.value) * Math.min(1, dt * 0.8);
   if ((treeT -= dt) < 0) { treeT = 0.4; W.trees.update(camera.position, hi ? (P.mode === 'fly' ? 3200 : 1800) : (P.mode === 'fly' ? 1600 : 650)); }

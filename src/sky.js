@@ -26,7 +26,7 @@ export function ithacaDate(y, mo, d, min) { // Ithaca local -> Date
   return new Date(guess.getTime() - o * 60000);
 }
 export function goldenHourMinute(date = new Date()) {
-  const { y, mo, d } = ithacaParts(date), target = 10 * Math.PI / 180;
+  const { y, mo, d } = ithacaParts(date), target = 5 * Math.PI / 180;
   let best = 16 * 60, error = Infinity;
   for (let min = 0; min < 1440; min++) {
     const { alt, az } = sunPos(ithacaDate(y, mo, d, min));
@@ -42,6 +42,12 @@ const _r = new THREE.Vector3(), _u = new THREE.Vector3(), _f = new THREE.Vector3
 export function makeSky(scene, renderer) {
   const sky = new Sky(); sky.scale.setScalar(45000); scene.add(sky);
   const u = sky.material.uniforms;
+  u.lowSun = { value: 0 };
+  sky.material.fragmentShader = sky.material.fragmentShader
+    .replace('uniform float mieDirectionalG;', 'uniform float mieDirectionalG;\n\t\tuniform float lowSun;')
+    .replace('gl_FragColor = vec4( retColor, 1.0 );', `float warmHorizon = lowSun * ( 1.0 - smoothstep( 0.0, 0.9, direction.y ) );
+			retColor = mix( retColor, retColor * vec3( 2.0, 1.3, 0.6 ) + vec3( 0.04, 0.01, 0.0 ), warmHorizon * 0.95 );
+			gl_FragColor = vec4( retColor, 1.0 );`);
   u.turbidity.value = 6; u.rayleigh.value = 1.6; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.8;
   const sun = new THREE.DirectionalLight('#fff3e0', 3); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048); const sc = sun.shadow.camera; sc.left = sc.bottom = -140; sc.right = sc.top = 140; sc.near = 1; sc.far = 1400;
@@ -104,10 +110,12 @@ export function makeSky(scene, renderer) {
     cu.cover.value += ((wx === 'clear' ? 0.32 : wx === 'cloudy' ? 0.72 : 0.97) - cu.cover.value) * 0.02;
     cu.dark.value += ((storm ? 0.75 : wx === 'rain' ? 0.5 : wx === 'snow' ? 0.3 : wx === 'cloudy' ? 0.15 : 0) - cu.dark.value) * 0.02;
     cu.t.value = performance.now() / 1000 * (storm ? 3 : 1); cu.sunDir.value.copy(sunDir); clouds.position.copy(focus);
-    u.turbidity.value = cloudy ? 14 : 3; u.rayleigh.value = cloudy ? 3.2 : 1.15;
+    const lowSun = 1 - THREE.MathUtils.smoothstep(alt, 2 * Math.PI / 180, 12 * Math.PI / 180);
+    u.turbidity.value = cloudy ? 14 : 3 + lowSun * 1.4; u.rayleigh.value = cloudy ? 3.2 : 1.6 + lowSun * 0.7;
     const day = THREE.MathUtils.smoothstep(alt, -0.1, 0.12);
     const golden = 1 - THREE.MathUtils.smoothstep(alt, 0.02, 0.35);
     state.night = 1 - THREE.MathUtils.smoothstep(alt, -0.14, 0.02);
+    u.lowSun.value = lowSun * (1 - state.night);
     const ld = alt > -0.02 ? sunDir : sunDir.clone().set(-sunDir.x, 0.6, -sunDir.z).normalize(); // moonlight from opposite side
     { // snap the shadow frustum to whole shadow-map texels so shadows don't shimmer as you move
       const sc = sun.shadow.camera, tx = (sc.right - sc.left) / sun.shadow.mapSize.x;
@@ -115,11 +123,11 @@ export function makeSky(scene, renderer) {
       _f.copy(_r).multiplyScalar(Math.round(focus.dot(_r) / tx) * tx).addScaledVector(_u, Math.round(focus.dot(_u) / tx) * tx).addScaledVector(ld, focus.dot(ld));
       sun.position.copy(_f).addScaledVector(ld, 600); sun.target.position.copy(_f);
     }
-    sun.intensity = (cloudy ? 0.8 : 2.3) * day + (cloudy ? 0.35 : 0.7) * state.night;
-    sun.color.set('#fffaf0').lerp(new THREE.Color('#ffd9a8'), golden * day).lerp(new THREE.Color('#8fa6d6'), state.night);
+    sun.intensity = (cloudy ? 1.25 : 3.0) * day + (cloudy ? 0.35 : 0.7) * state.night;
+    sun.color.set('#fffaf0').lerp(new THREE.Color('#ffb877'), lowSun * day).lerp(new THREE.Color('#8fa6d6'), state.night);
     hemi.intensity = (cloudy ? 1.25 : 1.0) * day + 0.8 * state.night;
-    hemi.color.set('#fff0d7').lerp(new THREE.Color('#8290ad'), state.night);
-    hemi.groundColor.set('#89735d').lerp(new THREE.Color('#454c5d'), state.night);
+    hemi.color.set('#fff0d7').lerp(new THREE.Color('#ffd0a4'), lowSun * day).lerp(new THREE.Color('#8290ad'), state.night);
+    hemi.groundColor.set('#89735d').lerp(new THREE.Color('#a67b59'), lowSun * day).lerp(new THREE.Color('#454c5d'), state.night);
     renderer.toneMappingExposure = 0.8 + 0.1 * day;
     const nightC = new THREE.Color('#2b3550'), duskC = new THREE.Color('#ffd5ad');
     cu.lit.value.set('#ffffff').lerp(duskC, golden * day * 0.8).lerp(nightC, state.night);
