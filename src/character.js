@@ -21,7 +21,7 @@ function chestTex(color) {
 }
 
 // A small low-poly person, ~1.75 m. pivot at the feet.
-export function makePerson(look, { logo = true, bike = false, real = true, model, statue } = {}) {
+export function makePerson(look, { logo = true, bike = false, real = false, model, statue } = {}) {
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const M = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
   const mats = { top: M(look.top), bottom: M(look.bottom), skin: M(look.skin), hair: M(look.hair), shoe: M('#ececec') };

@@ -48,7 +48,7 @@ export function makePeople({ scene, camera, P, npcs, PLACES, toast, wx, C, playe
   let talking = null, opts = [], followers = [], walkedTogether = 0;
 
   // identity, assigned once per NPC
-  const who = n => n.who || (n.who = { name: pick(FIRST[/^f/.test(n.root.userData.model) ? 'f' : 'm']), year: 27 + Math.floor(Math.random() * 4), major: pick(MAJORS), seen: 0 });
+  const who = n => n.who || (n.who = { name: pick(FIRST[(n.root.userData.model ? /^f/.test(n.root.userData.model) : Math.random() < 0.5) ? 'f' : 'm']), year: 27 + Math.floor(Math.random() * 4), major: pick(MAJORS), seen: 0 });
 
   // ---- speech bubbles over heads
   const layer = $('bubbles'), pool = [];

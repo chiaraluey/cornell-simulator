@@ -55,7 +55,7 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
     for (const [name, at, other] of [['Ezra Cornell', E, A], ['Andrew Dickson White', A, E]]) {
       const gy = W.groundAt(at[0], at[1]);
       const ped = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.7, 1.6), stone); ped.position.set(at[0], gy + 0.85, at[1]); ped.castShadow = ped.receiveShadow = true; scene.add(ped);
-      const s = makePerson(randomLook(), { logo: false, model: 't1', statue: bronze });
+      const s = makePerson(randomLook(), { logo: false, real: true, model: 't1', statue: bronze });
       s.traverse(o => { if (o.isMesh) { o.material = bronze; o.castShadow = true; } });
       s.scale.setScalar(1.35); s.position.set(at[0], gy + 1.7, at[1]); s.rotation.y = yawTo(at, other); scene.add(s);
       statues.push({ name, s, home: at, gy, yaw: s.rotation.y, t: 0 });

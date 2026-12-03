@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { loadWorld, buildWorld, snowUniform } from './world.js';
 import { makeSky, ithacaParts, ithacaDate } from './sky.js';
 import { makeHistory } from './history.js';
-import { makePerson, setLook, animatePerson, MODELS, randomLook, finishPeople, dropPerson } from './character.js';
+import { makePerson, setLook, animatePerson, LOOK_OPTS, randomLook, finishPeople, dropPerson } from './character.js';
 import { makeTower } from './tower.js';
 import { Audio } from './audio.js';
 import { makeCornell } from './cornell.js';
@@ -303,9 +303,12 @@ syncSet();
 function openLook() {
   closePanels(); $('lookPanel').hidden = false;
   const sw = $('swatches'); sw.innerHTML = '';
-  for (const [k, m] of Object.entries(MODELS)) {
-    const b = document.createElement('button'); b.className = 'who'; b.textContent = m.name; b.classList.toggle('on', look.who === k);
-    b.onclick = () => { look.who = k; setLook(player, look); store.look = look; save(); openLook(); }; sw.appendChild(b);
+  for (const [k, cols] of Object.entries(LOOK_OPTS)) {
+    if (k === 'who') continue;
+    const row = document.createElement('div'); row.className = 'sw-row';
+    row.innerHTML = `<span>${{ top: 'Top', bottom: 'Pants', skin: 'Skin', hair: 'Hair' }[k]}</span><div class="sw"></div>`;
+    for (const c of cols) { const b = document.createElement('button'); b.style.background = c; b.title = c; b.classList.toggle('on', look[k] === c); b.onclick = () => { look[k] = c; setLook(player, look); store.look = look; save(); openLook(); }; row.lastChild.appendChild(b); }
+    sw.appendChild(row);
   }
 }
 $('lookRandom').onclick = () => { Object.assign(look, randomLook()); setLook(player, look); store.look = look; save(); openLook(); };
