@@ -356,7 +356,7 @@ export function makeLandmarks(scene, W) {
     let distance = inset, inner = offset(distance), roofRise = rise;
     if (!valid(inner)) { distance = inset / 2; roofRise = rise / 2; inner = offset(distance); }
     if (!valid(inner)) {
-      const top = eave + rise;
+      const top = eave;
       const vertices = ring.map(p => new THREE.Vector2(p[0], p[1]));
       const cutouts = holes.map(hole => hole.map(p => new THREE.Vector2(p[0], p[1])));
       const flatPoints = [ring, ...holes].flat();
@@ -389,7 +389,7 @@ export function makeLandmarks(scene, W) {
         const dist = Math.abs(dx * (z - a[1]) - dz * (x - a[0])) / length;
         return eave + roofRise * Math.max(0, Math.min(1, dist / distance));
       }
-      return eave + roofRise * Math.max(0, Math.min(1, distance / inset));
+      return eave;
     };
     return { top, heightAt, fallback: false, cap: inner };
   };
