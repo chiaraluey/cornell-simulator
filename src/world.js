@@ -213,6 +213,7 @@ const pointInRing = (ring, x, z) => {
   }
   return inside;
 };
+const pointInOrOnRing = (ring, p) => pointInRing(ring, p[0], p[1]) || ring.some((a, i) => pointSegmentDistance(p, a, ring[(i + 1) % ring.length]) < 1e-5);
 const pointSegmentDistance = (p, a, b) => {
   const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
   const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
@@ -401,7 +402,17 @@ export function buildWorld(scene, data, opts) {
     }
     let hAt = () => b.t, halves = [ring];
     if (rec.roof) {
-      hAt = p => roofEave + roofRise * Math.min(1, minRingEdgeDistance(ring, p) / roofD);
+      hAt = p => {
+        if (pointInOrOnRing(roofInset, p)) return b.t;
+        for (let i = 0; i < ring.length; i++) {
+          const next = (i + 1) % ring.length, quad = [ring[i], ring[next], roofInset[next], roofInset[i]];
+          if (!pointInOrOnRing(quad, p)) continue;
+          const a = ring[i], c = ring[next], dx = c[0] - a[0], dz = c[1] - a[1], length = Math.hypot(dx, dz) || 1;
+          const distance = Math.abs((p[0] - a[0]) * dz - (p[1] - a[1]) * dx) / length;
+          return roofEave + roofRise * Math.max(0, Math.min(1, distance / roofD));
+        }
+        return roofEave + roofRise * Math.min(1, minRingEdgeDistance(ring, p) / roofD);
+      };
     } else if (b.g) {
       const [cx, cz, ux, uz, hw, eave] = b.g, nx = -uz, nz = ux;
       const f = p => (p[0] - cx) * nx + (p[1] - cz) * nz;
