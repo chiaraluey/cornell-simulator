@@ -714,8 +714,8 @@ function crownGeometry(det = 0) {
   });
   return mergeGeometries(parts);
 }
-function coniferGeometry() {
-  const g = new THREE.ConeGeometry(1, 1, 12, 20, true).toNonIndexed();
+function coniferGeometry(radialSegments, heightSegments) {
+  const g = new THREE.ConeGeometry(1, 1, radialSegments, heightSegments, true).toNonIndexed();
   g.translate(0, 0.5, 0);
   const p = g.attributes.position, col = new Float32Array(p.count * 3);
   for (let k = 0; k < p.count; k++) {
@@ -741,7 +741,7 @@ function buildTrees(scene, bytes, terrain, opts, buildingAt) {
     if (!chunks.has(k)) chunks.set(k, []); chunks.get(k).push(t);
   }
   const crownGeo = crownGeometry(), crownHi = crownGeometry(1);
-  const coneGeo = coniferGeometry();
+  const coneGeo = coniferGeometry(12, 20), coneLow = coniferGeometry(8, 3);
   const trunkGeo = new THREE.CylinderGeometry(0.7, 1, 1, 5, 1, true); trunkGeo.translate(0, 0.5, 0);
   const leafMat = addSnow(new THREE.MeshStandardMaterial({ roughness: 0.92, vertexColors: true, envMapIntensity: 0.5 }), false);
   const coniferMat = addSnow(new THREE.MeshStandardMaterial({ roughness: 0.92, vertexColors: true, envMapIntensity: 0.5, side: THREE.DoubleSide }), false);
@@ -762,7 +762,7 @@ function buildTrees(scene, bytes, terrain, opts, buildingAt) {
   for (const arr of chunks.values()) {
     const dec = arr.filter(t => !t.con), con = arr.filter(t => t.con);
     const crowns = new THREE.InstancedMesh(crownGeo, leafMat, Math.max(1, dec.length));
-    const cones = new THREE.InstancedMesh(coneGeo, coniferMat, Math.max(1, con.length));
+    const cones = new THREE.InstancedMesh(opts.q === 'low' ? coneLow : coneGeo, coniferMat, Math.max(1, con.length));
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, arr.length);
     crowns.count = dec.length; cones.count = con.length;
     let cx = 0, cz = 0;
@@ -806,6 +806,7 @@ function buildTrees(scene, bytes, terrain, opts, buildingAt) {
       const vis = d < far;
       ch.crowns.visible = ch.cones.visible = vis;
       ch.crowns.geometry = d < 320 ? crownHi : crownGeo;
+      ch.cones.geometry = opts.q !== 'low' && d < 320 ? coneGeo : coneLow;
       ch.trunks.visible = d < Math.min(far, 420);
     }
   };
