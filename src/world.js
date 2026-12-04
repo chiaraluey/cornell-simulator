@@ -119,24 +119,34 @@ function facadeTextures(style, photos) {
       const gr = g.createLinearGradient(x, y, x + w * 0.4, y + h); gr.addColorStop(0, '#6f8597'); gr.addColorStop(0.45, '#2d3a47'); gr.addColorStop(1, '#1d252e');
       g.fillStyle = gr; g.fillRect(x, y, w, h);
     };
+    const stoneGlass = (x, y, w, h) => {
+      if (lit) { glass(x, y, w, h); return; }
+      const gr = g.createLinearGradient(x, y, x + w * 0.35, y + h);
+      gr.addColorStop(0, '#333c40'); gr.addColorStop(0.42, '#1d2226'); gr.addColorStop(1, '#151a1d');
+      g.fillStyle = gr; g.fillRect(x, y, w, h);
+      g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+      g.strokeStyle = 'rgba(215,225,228,0.14)'; g.lineWidth = Math.max(1, w * 0.035);
+      g.beginPath(); g.moveTo(x + w * 0.16, y + h * 0.86); g.lineTo(x + w * 0.66, y + h * 0.18); g.stroke(); g.restore();
+    };
+    const facadeGlass = style === 'stone' ? stoneGlass : glass;
     const trim = (col, x, y, w, h) => { if (!lit) { g.fillStyle = col; g.fillRect(x, y, w, h); } };
     for (let fy = 0; fy < 8; fy++) for (let bx = 0; bx < 8; bx++) {
       const x = bx * C, y = fy * C;
       if (fy === 7) { // ground floor (v=0 is the canvas bottom): stone plinth, entrances and shopfronts
         if (style === 'modern') { glass(x, y + 12, C, 116); trim('#7d868d', x, y + 12, 5, 116); trim('#7d868d', x + 64, y + 12, 4, 116); trim('#c8ccce', x, y + 8, C, 5); continue; }
-        const fr = style === 'stone' ? '#cfc7b6' : style === 'brick' ? '#ece8e0' : '#f6f4ef';
+        const fr = style === 'stone' ? '#a39b8e' : style === 'brick' ? '#ece8e0' : '#f6f4ef';
         trim('#a39c8f', x, y + 112, C, 16);
-        if (bx % 3 === 1) { trim(fr, x + 34, y + 10, 60, 118); glass(x + 42, y + 18, 44, 40); trim('#3a2c22', x + 42, y + 60, 21, 68); trim('#3a2c22', x + 65, y + 60, 21, 68); trim('#7a6a55', x + 30, y + 6, 68, 6); }
-        else { trim(fr, x + 30, y + 22, 68, 84); glass(x + 38, y + 30, 52, 68); trim(fr, x + 62, y + 30, 4, 68); trim('#e2dccf', x + 28, y + 104, 72, 8); }
+        if (bx % 3 === 1) { trim(fr, x + 34, y + 10, 60, 118); facadeGlass(x + 42, y + 18, 44, 40); trim(style === 'stone' ? '#817a70' : '#3a2c22', x + 42, y + 60, 21, 68); trim(style === 'stone' ? '#817a70' : '#3a2c22', x + 65, y + 60, 21, 68); trim(style === 'stone' ? '#aaa293' : '#7a6a55', x + 30, y + 6, 68, 6); }
+        else { trim(fr, x + 30, y + 22, 68, 84); facadeGlass(x + 38, y + 30, 52, 68); trim(fr, x + 62, y + 30, 4, 68); trim(style === 'stone' ? '#aaa293' : '#e2dccf', x + 28, y + 104, 72, 8); }
         continue;
       }
       if (style === 'stone') {
-        trim('#cfc7b6', x + 30, y + 18, 68, 96);
-        if (!lit) { g.fillStyle = '#cfc7b6'; g.beginPath(); g.ellipse(x + 64, y + 40, 34, 26, 0, Math.PI, 0); g.fill(); }
-        glass(x + 38, y + 40, 52, 66);
-        if (!lit) { g.fillStyle = '#26303a'; g.beginPath(); g.ellipse(x + 64, y + 41, 26, 20, 0, Math.PI, 0); g.fill(); }
+        trim('#a39b8e', x + 34, y + 18, 60, 96);
+        if (!lit) { g.fillStyle = '#a39b8e'; g.beginPath(); g.ellipse(x + 64, y + 42, 30, 24, 0, Math.PI, 0); g.fill(); }
+        stoneGlass(x + 44, y + 42, 40, 70);
+        if (!lit) { g.fillStyle = '#1d2226'; g.beginPath(); g.ellipse(x + 64, y + 43, 20, 18, 0, Math.PI, 0); g.fill(); }
         else if (rnd() < 0.3) { g.fillStyle = '#e8b870'; g.beginPath(); g.ellipse(x + 64, y + 41, 26, 20, 0, Math.PI, 0); g.fill(); }
-        trim('#b3aa98', x + 62, y + 22, 4, 84); trim('#b3aa98', x + 38, y + 70, 52, 4); trim('#e2dccf', x + 30, y + 106, 68, 8);
+        trim('#aaa293', x + 62, y + 22, 4, 88); trim('#aaa293', x + 44, y + 76, 40, 4); trim('#aaa293', x + 34, y + 108, 60, 8);
       } else if (style === 'brick') {
         trim('#ece8e0', x + 34, y + 20, 60, 86); glass(x + 40, y + 26, 48, 74);
         trim('#ece8e0', x + 62, y + 26, 4, 74); trim('#ece8e0', x + 40, y + 58, 48, 4); trim('#d8d2c6', x + 30, y + 104, 68, 8);
@@ -439,8 +449,10 @@ export function buildWorld(scene, data, opts) {
     else if (b.t - b.b > 30 && h > 0.5) pal = PAL.modern;
     else if (h < 0.12) pal = PAL.brick;
     else if (h > 0.8) pal = PAL.modern;
-    col.set(pal[Math.floor(hash(b.id * 7 % 10007) * pal.length)]).convertSRGBToLinear().multiplyScalar(hist ? 1.2 : 1.12);
     const st = rec.kind === 1 ? 3 : pal === PAL.brick ? 1 : pal === PAL.modern || (!central && rec.kind === 3) ? 2 : 0, A = WA[st];
+    col.set(pal[Math.floor(hash(b.id * 7 % 10007) * pal.length)]);
+    if (st !== 0) col.convertSRGBToLinear();
+    col.multiplyScalar(hist ? 1.2 : 1.12);
     const flatTop = !b.g && rec.kind !== 1 && !rec.roof;
     const h2 = hash(b.id * 3 % 9973);
     if (flatTop) rcol.set(['#9a978f', '#a8a49a', '#8e8c86', '#b1ada3'][Math.floor(h2 * 4)]);
