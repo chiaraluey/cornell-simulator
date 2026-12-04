@@ -408,7 +408,8 @@ body.cine .hud > *:not(.welcome):not(.toast) { opacity: 0; }
 
 /* keycaps: square outline */
 kbd, kbd.cap, .prompt kbd, .talk-opts kbd, .welcome kbd { border-radius: 2px; background: rgb(0 0 0 / .25); border: 1px solid rgb(255 255 255 / .5); box-shadow: none; color: #fff; font-weight: 700; }
-.prompt { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; }
+.prompt { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; white-space: normal; width: max-content; max-width: calc(100vw - 32px - var(--sl) - var(--sr)); line-height: 1.25; }
+.prompt kbd { flex-shrink: 0; }
 
 /* cards and panels: dark glass, square corners, hairline, red tick top-left */
 .panel, .hist, .talk, .welcome-card, .stamp p, .bubble { border-radius: 3px; border: 1px solid var(--hair); background: rgb(12 12 13 / .62); }
