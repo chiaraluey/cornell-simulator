@@ -16,7 +16,7 @@ function chestTex(color) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256; const g = cv.getContext('2d');
   g.fillStyle = color; g.fillRect(0, 0, 256, 256);
   const c = new THREE.Color(color), light = c.r * 0.3 + c.g * 0.59 + c.b * 0.11 > 0.6;
-  g.fillStyle = light ? '#b31b1b' : '#f4f1ea'; g.font = '600 44px Georgia, serif'; g.textAlign = 'center'; g.fillText('CORNELL', 128, 120);
+  g.fillStyle = light ? '#b31b1b' : '#f4f1ea'; g.font = '600 44px Rajdhani, sans-serif'; g.textAlign = 'center'; g.fillText('CORNELL', 128, 120);
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
