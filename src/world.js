@@ -569,7 +569,19 @@ export function buildWorld(scene, data, opts) {
   const near = (x, z) => grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || [];
   const reindexBuilding = b => { const i = blds.indexOf(b); if (i >= 0) insertBuilding(i, b); };
   const inside = (ring, x, z) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
-  const roofAt = (b, x, z) => b.gable || b.roof ? (b.hAt ? b.hAt([x, z]) : b.top) : b.top;
+  const unitContains = (u, x, z) => {
+    const angle = u.angle || 0, dx = x - u.x, dz = z - u.z;
+    const lx = Math.cos(angle) * dx + Math.sin(angle) * dz;
+    const lz = -Math.sin(angle) * dx + Math.cos(angle) * dz;
+    if (u.radius) return lx * lx + lz * lz < u.radius * u.radius;
+    return Math.abs(lx) < u.sx && Math.abs(lz) < u.sz;
+  };
+  const baseRoofAt = (b, x, z) => b.gable || b.roof ? (b.hAt ? b.hAt([x, z]) : b.top) : b.top;
+  const roofAt = (b, x, z) => {
+    let top = baseRoofAt(b, x, z);
+    if (b.units) for (const u of b.units) if (u.standable !== false && unitContains(u, x, z)) top = Math.max(top, u.y);
+    return top;
+  };
 
   // ------------ water ------------
   const waterMat = new THREE.MeshStandardMaterial({ color: '#3c5560', roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.92 });
@@ -660,9 +672,9 @@ export function buildWorld(scene, data, opts) {
     for (const i of near(x, z)) {
       const b = blds[i];
       if (x < b.minx || x > b.maxx || z < b.minz || z > b.maxz) continue;
-      const top = roofAt(b, x, z);
+      const top = baseRoofAt(b, x, z);
       if (yRef >= top - 1.3 && top > y && inside(b.ring, x, z)) y = top;
-      if (b.units) for (const u of b.units) if (Math.abs(x - u.x) < u.sx && Math.abs(z - u.z) < u.sz && yRef >= u.y - 1.3 && u.y > y) y = u.y;
+      if (b.units) for (const u of b.units) if (u.standable !== false && unitContains(u, x, z) && yRef >= u.y - 1.3 && u.y > y) y = u.y;
     }
     for (const s of extraSurfaces) if (Math.hypot(x - s.x, z - s.z) < s.r && yRef >= s.y - 1.3 && s.y > y) y = s.y;
     return y;
@@ -673,8 +685,23 @@ export function buildWorld(scene, data, opts) {
       if (p.x < b.minx - r || p.x > b.maxx + r || p.z < b.minz - r || p.z > b.maxz + r) continue;
       if (b.units) for (const u of b.units) { // rooftop units are solid
         if (yFeet >= u.y - 0.6 || yFeet < u.y0 - 1) continue;
-        const ox = u.sx + r - Math.abs(p.x - u.x), oz = u.sz + r - Math.abs(p.z - u.z);
-        if (ox > 0 && oz > 0) { if (ox < oz) p.x += Math.sign(p.x - u.x || 1) * ox; else p.z += Math.sign(p.z - u.z || 1) * oz; }
+        const angle = u.angle || 0, dx = p.x - u.x, dz = p.z - u.z;
+        const lx = Math.cos(angle) * dx + Math.sin(angle) * dz;
+        const lz = -Math.sin(angle) * dx + Math.cos(angle) * dz;
+        let pushX = 0, pushZ = 0;
+        if (u.radius) {
+          const distance = Math.hypot(lx, lz), overlap = u.radius + r - distance;
+          if (overlap > 0) { pushX = (distance ? lx / distance : 1) * overlap; pushZ = distance ? lz / distance * overlap : 0; }
+        } else {
+          const ox = u.sx + r - Math.abs(lx), oz = u.sz + r - Math.abs(lz);
+          if (ox > 0 && oz > 0) {
+            if (ox < oz) pushX = Math.sign(lx || 1) * ox; else pushZ = Math.sign(lz || 1) * oz;
+          }
+        }
+        if (pushX || pushZ) {
+          p.x += Math.cos(angle) * pushX - Math.sin(angle) * pushZ;
+          p.z += Math.sin(angle) * pushX + Math.cos(angle) * pushZ;
+        }
       }
       if (yFeet >= roofAt(b, p.x, p.z) - 0.6 || yFeet < b.base - 3) continue;
       const ins = inside(b.ring, p.x, p.z);
