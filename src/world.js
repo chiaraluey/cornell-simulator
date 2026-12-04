@@ -437,6 +437,7 @@ export function buildWorld(scene, data, opts) {
       rec.gable = { cx, cz, nx, nz, hw, eave };
     }
     rec.hAt = hAt;
+    rec.wallTop = rec.roof ? roofEave : b.g ? b.g[5] : b.t;
     const h = hash(b.id % 100000);
     let pal = PAL.stone;
     if (rec.kind === 1) pal = PAL.house;
@@ -703,7 +704,7 @@ export function buildWorld(scene, data, opts) {
           p.z += Math.sin(angle) * pushX + Math.cos(angle) * pushZ;
         }
       }
-      if (yFeet >= roofAt(b, p.x, p.z) - 0.6 || yFeet < b.base - 3) continue;
+      if (yFeet >= (b.wallTop ?? roofAt(b, p.x, p.z)) - 0.6 || yFeet < b.base - 3) continue;
       const ins = inside(b.ring, p.x, p.z);
       let bd = 1e9, bx = 0, bz = 0;
       for (let k = 0, j = b.ring.length - 1; k < b.ring.length; j = k++) {
