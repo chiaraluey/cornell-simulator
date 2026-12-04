@@ -197,12 +197,88 @@ export const PALETTE = {
 };
 const PAL = {
   hist: ['#908674', '#9a8f7c', '#a1947f', '#978a76', '#a99d86'],
+  llenroc: ['#8f8676', '#988d7b', '#a09482', '#a89c88', '#948a7d', '#9c907f'],
   stone: ['#cbbfa6', '#c4b79d', '#d2c5aa', '#bdb096', '#c8b99e', '#d4c8ae', '#b7a98f'],
-  brick: ['#9c4a36', '#a6533d', '#914432', '#a45a43'],
+  brick: ['#7a4636', '#6f4334', '#84503d'],
   modern: ['#c9c9c4', '#a7aaa8', '#d8d4cc', '#8d9396'],
   house: ['#d7c3ad', '#c9b6a4', '#c4c8c2', '#b9c6b4', '#d9c9ae', '#b8c4cd', '#d2bfa2', '#e2ddd1', '#c18e7c'],
 };
 const hash = n => { const s = Math.sin(n * 12.9898) * 43758.5453; return s - Math.floor(s); };
+const ringArea = ring => ring.reduce((sum, a, i) => { const b = ring[(i + 1) % ring.length]; return sum + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
+const pointInRing = (ring, x, z) => {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i], b = ring[j];
+    if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+};
+const pointSegmentDistance = (p, a, b) => {
+  const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dz);
+};
+const minRingEdgeDistance = (ring, p) => {
+  let distance = Infinity;
+  for (let i = 0; i < ring.length; i++) distance = Math.min(distance, pointSegmentDistance(p, ring[i], ring[(i + 1) % ring.length]));
+  return distance;
+};
+const orientation = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+const segmentsIntersect = (a, b, c, d) => {
+  const eps = 1e-8, abC = orientation(a, b, c), abD = orientation(a, b, d), cdA = orientation(c, d, a), cdB = orientation(c, d, b);
+  const onSegment = (p, q, r) => q[0] >= Math.min(p[0], r[0]) - eps && q[0] <= Math.max(p[0], r[0]) + eps && q[1] >= Math.min(p[1], r[1]) - eps && q[1] <= Math.max(p[1], r[1]) + eps;
+  if ((abC > eps && abD < -eps || abC < -eps && abD > eps) && (cdA > eps && cdB < -eps || cdA < -eps && cdB > eps)) return true;
+  return Math.abs(abC) <= eps && onSegment(a, c, b) || Math.abs(abD) <= eps && onSegment(a, d, b) || Math.abs(cdA) <= eps && onSegment(c, a, d) || Math.abs(cdB) <= eps && onSegment(c, b, d);
+};
+function insetRing(ring, distance) {
+  const area = ringArea(ring), sign = Math.sign(area);
+  if (ring.length < 3 || !sign) return null;
+  const lines = [];
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], dx = b[0] - a[0], dz = b[1] - a[1], length = Math.hypot(dx, dz);
+    if (length < 1e-5) return null;
+    const nx = -dz / length * sign, nz = dx / length * sign;
+    lines.push({ p: [a[0] + nx * distance, a[1] + nz * distance], d: [dx, dz] });
+  }
+  const inset = [];
+  for (let i = 0; i < ring.length; i++) {
+    const prev = lines[(i + ring.length - 1) % ring.length], next = lines[i];
+    const cross = prev.d[0] * next.d[1] - prev.d[1] * next.d[0];
+    if (Math.abs(cross) < 1e-8) return null;
+    const qx = next.p[0] - prev.p[0], qz = next.p[1] - prev.p[1], t = (qx * next.d[1] - qz * next.d[0]) / cross;
+    const p = [prev.p[0] + prev.d[0] * t, prev.p[1] + prev.d[1] * t];
+    if (!p.every(Number.isFinite)) return null;
+    inset.push(p);
+  }
+  return inset;
+}
+function validInset(ring, inset, distance) {
+  if (!inset || inset.length !== ring.length || Math.sign(ringArea(inset)) !== Math.sign(ringArea(ring)) || Math.abs(ringArea(inset)) < Math.abs(ringArea(ring)) * 0.15) return false;
+  for (let i = 0; i < inset.length; i++) {
+    if (!pointInRing(ring, inset[i][0], inset[i][1]) || minRingEdgeDistance(ring, inset[i]) < distance * 0.9) return false;
+    for (let j = i + 1; j < inset.length; j++) {
+      if ((i + 1) % inset.length === j || i === (j + 1) % inset.length) continue;
+      if (segmentsIntersect(inset[i], inset[(i + 1) % inset.length], inset[j], inset[(j + 1) % inset.length])) return false;
+    }
+  }
+  return true;
+}
+function minOrientedBoxWidth(ring) {
+  let bestArea = Infinity, width = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (length < 1e-5) continue;
+    const ux = (b[0] - a[0]) / length, uz = (b[1] - a[1]) / length, vx = -uz, vz = ux;
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const p of ring) {
+      const u = p[0] * ux + p[1] * uz, v = p[0] * vx + p[1] * vz;
+      u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+    }
+    const w = Math.min(u1 - u0, v1 - v0), area = (u1 - u0) * (v1 - v0);
+    if (area < bestArea) { bestArea = area; width = w; }
+  }
+  return width;
+}
 
 // Give a flat OSM footprint a slate ridge roof along its long axis (same format as OSM gables: [cx, cz, ux, uz, halfWidth, eave]).
 function addRidge(b) {
@@ -233,6 +309,9 @@ function clipHalf(ring, f, sign) {
 
 export function buildWorld(scene, data, opts) {
   const { world } = data;
+  const toGame = (lat, lon) => [(lon - world.origin[1]) * world.k[0], -(lat - world.origin[0]) * world.k[1]];
+  const coreA = toGame(42.4525, -76.4920), coreB = toGame(42.4435, -76.4740);
+  const core = [Math.min(coreA[0], coreB[0]), Math.max(coreA[0], coreB[0]), Math.min(coreA[1], coreB[1]), Math.max(coreA[1], coreB[1])];
   const terrain = heightGrid(data.terr, world.inner);
   const outerG = heightGrid(data.outer, world.outer);
   const [ix0, ix1, iz0, iz1] = world.inner;
@@ -285,23 +364,45 @@ export function buildWorld(scene, data, opts) {
     for (const q of ok ? [a, b, c] : [a, c, b]) { rp.push(q[0], q[1], q[2]); rc.push(cc.r, cc.g, cc.b); }
   };
   const quad = (a, b, c, d, ny, cc) => { tri(a, b, c, ny, cc); tri(a, c, d, ny, cc); };
-  const blds = [];
+  const blds = [], roofStats = { eligible: 0, mansard: 0, fallback: 0 }, chimneyGeometries = [];
+  const chimneyMat = new THREE.MeshStandardMaterial({ color: '#8f8676', roughness: 0.95 });
   const col = new THREE.Color();
   const UVx = x => (x - ix0) / (ix1 - ix0), UVz = z => 1 - (z - iz0) / (iz1 - iz0);
   const skipNames = new Set(['McGraw Tower', 'Uris Library', 'Willard Straight Hall', 'Sage Chapel', 'Goldwin Smith Hall', 'Bailey Hall', 'Morrill Hall', 'McGraw Hall', 'White Hall']);
   for (const b of world.buildings) {
     const hist = HIST.has(b.n);
-    if (hist && !b.g && b.r.length >= 8) addRidge(b);
     let ring = []; for (let i = 0; i < b.r.length; i += 2) ring.push([b.r[i], b.r[i + 1]]);
-    let area = 0; for (let i = 0; i < ring.length; i++) { const a = ring[i], c = ring[(i + 1) % ring.length]; area += a[0] * c[1] - c[0] * a[1]; }
+    let area = ringArea(ring) * 2;
     if (area < 0) ring.reverse(); // CCW in x/z (x right, z down) => outward normals computed below
-    const rec = { ring, base: b.b, top: b.t, name: (b.n || '').replace(/;/g, ' / '), kind: b.k || 0, minx: 1e9, maxx: -1e9, minz: 1e9, maxz: -1e9, id: b.id };
-    for (const [x, z] of ring) { rec.minx = Math.min(rec.minx, x); rec.maxx = Math.max(rec.maxx, x); rec.minz = Math.min(rec.minz, z); rec.maxz = Math.max(rec.maxz, z); }
-    rec.cx = (rec.minx + rec.maxx) / 2; rec.cz = (rec.minz + rec.maxz) / 2;
+    const absoluteArea = Math.abs(area) / 2, name = (b.n || '').replace(/;/g, ' / '), custom = skipNames.has(name);
+    let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
+    for (const [x, z] of ring) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }
+    const cx = (minx + maxx) / 2, cz = (minz + maxz) / 2, central = cx >= core[0] && cx <= core[1] && cz >= core[2] && cz <= core[3];
+    const originalHeight = b.t - b.b, roofCandidate = !custom && (central || hist) && (b.k || 0) !== 1 && !b.g && originalHeight >= 6 && originalHeight <= 28 && absoluteArea >= 150 && absoluteArea <= 6000;
+    if (hist && !b.g && !roofCandidate && b.r.length >= 8) addRidge(b);
+    const rec = { ring, base: b.b, top: b.t, name, kind: b.k || 0, minx, maxx, minz, maxz, cx, cz, id: b.id };
     blds.push(rec);
-    if (skipNames.has(rec.name)) { rec.custom = true; continue; }
+    if (custom) { rec.custom = true; continue; }
+    const roofFaceStart = rp.length / 9;
+    let roofInset = null, roofD = 0, roofRise = 0, roofEave = 0;
+    if (roofCandidate) {
+      roofStats.eligible++;
+      let distance = Math.max(2, Math.min(6, 0.22 * minOrientedBoxWidth(ring)));
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const inset = insetRing(ring, distance);
+        if (validInset(ring, inset, distance)) { roofInset = inset; break; }
+        distance *= 0.5;
+      }
+      if (roofInset) {
+        roofD = distance; roofRise = 0.9 * roofD; roofEave = b.t - roofRise;
+        rec.roof = true; rec.roofInset = roofInset; rec.roofD = roofD; rec.eave = roofEave;
+        roofStats.mansard++;
+      } else roofStats.fallback++;
+    }
     let hAt = () => b.t, halves = [ring];
-    if (b.g) {
+    if (rec.roof) {
+      hAt = p => roofEave + roofRise * Math.min(1, minRingEdgeDistance(ring, p) / roofD);
+    } else if (b.g) {
       const [cx, cz, ux, uz, hw, eave] = b.g, nx = -uz, nz = ux;
       const f = p => (p[0] - cx) * nx + (p[1] - cz) * nz;
       hAt = p => eave + (b.t - eave) * Math.max(0, 1 - Math.abs(f(p)) / hw);
@@ -317,17 +418,26 @@ export function buildWorld(scene, data, opts) {
     rec.hAt = hAt;
     const h = hash(b.id % 100000);
     let pal = PAL.stone;
-    if (hist) pal = PAL.hist; else if (rec.kind === 1) pal = PAL.house; else if (rec.kind === 3) pal = ['#dfe8e6']; else if (b.t - b.b > 30 && h > 0.5) pal = PAL.modern; else if (h < 0.12) pal = PAL.brick; else if (h > 0.8) pal = PAL.modern;
+    if (rec.kind === 1) pal = PAL.house;
+    else if (central) {
+      if (b.t - b.b > 30 && h > 0.6) pal = PAL.modern;
+      else if (h < 0.12) pal = PAL.brick;
+      else pal = PAL.llenroc;
+    } else if (hist) pal = PAL.hist;
+    else if (rec.kind === 3) pal = ['#dfe8e6'];
+    else if (b.t - b.b > 30 && h > 0.5) pal = PAL.modern;
+    else if (h < 0.12) pal = PAL.brick;
+    else if (h > 0.8) pal = PAL.modern;
     col.set(pal[Math.floor(hash(b.id * 7 % 10007) * pal.length)]).convertSRGBToLinear().multiplyScalar(hist ? 1.2 : 1.12);
-    const st = rec.kind === 1 ? 3 : pal === PAL.brick ? 1 : pal === PAL.modern ? 2 : rec.kind === 3 ? 2 : 0, A = WA[st];
-    const flatTop = !b.g && rec.kind !== 1;
+    const st = rec.kind === 1 ? 3 : pal === PAL.brick ? 1 : pal === PAL.modern || (!central && rec.kind === 3) ? 2 : 0, A = WA[st];
+    const flatTop = !b.g && rec.kind !== 1 && !rec.roof;
     const h2 = hash(b.id * 3 % 9973);
     if (flatTop) rcol.set(['#9a978f', '#a8a49a', '#8e8c86', '#b1ada3'][Math.floor(h2 * 4)]);
     else if (hist) rcol.set(['#454e4b', '#505752', '#414b48'][Math.floor(h2 * 3)]);
     else if (b.g) rcol.set(rec.kind === 1 ? ['#414b49', '#55574e', '#4b514c', '#55463e', '#3b4643'][Math.floor(h2 * 5)] : ['#3b4645', '#48524e', '#4a4b43', '#405b50'][Math.floor(h2 * 4)]);
     else rcol.set(['#424c49', '#4b5550', '#3d4845', '#51584f', '#3d4545'][Math.floor(h2 * 5)]);
     const corn = new THREE.Color(PALETTE.trim).convertSRGBToLinear();
-    const floorH = rec.kind === 1 ? 2.9 : 3.6, bay = rec.kind === 1 ? 3.4 : 3.8;
+    const floorH = (rec.kind === 1 ? 2.9 : 3.6) * (0.95 + hash(b.id * 17 + 3) * 0.15), bay = (rec.kind === 1 ? 3.4 : 3.8) * (0.85 + hash(b.id * 23 + 7) * 0.4);
     let u0 = hash(b.id) * 8;
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i], c = ring[(i + 1) % ring.length];
@@ -349,7 +459,29 @@ export function buildWorld(scene, data, opts) {
         quad([ai[0], t0, ai[1]], [ci[0], t0, ci[1]], [ci[0], t1, ci[1]], [ai[0], t1, ai[1]], [-nx, 0, -nz], rcol);
       }
     }
-    for (const half of halves) {
+    if (rec.roof && roofInset) {
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], c = ring[(i + 1) % ring.length], ai = roofInset[i], ci = roofInset[(i + 1) % ring.length];
+        const L = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, nx = (c[1] - a[1]) / L, nz = -(c[0] - a[0]) / L;
+        quad([a[0], roofEave, a[1]], [c[0], roofEave, c[1]], [ci[0], b.t, ci[1]], [ai[0], b.t, ai[1]], [nx * roofRise / roofD, 1, nz * roofRise / roofD], rcol);
+      }
+      const capTriangles = THREE.ShapeUtils.triangulateShape(roofInset.map(p => new THREE.Vector2(p[0], p[1])), []);
+      for (const indices of capTriangles) {
+        const q = indices.map(i => [roofInset[i][0], b.t, roofInset[i][1]]);
+        tri(q[0], q[1], q[2], [0, 1, 0], rcol);
+      }
+      const chimneyCount = hist ? 1 + Math.floor(hash(b.id * 31 + 5) * 2) : hash(b.id * 37 + 11) < 0.4 ? 1 + Math.floor(hash(b.id * 41 + 13) * 2) : 0;
+      if (chimneyCount) {
+        const centroid = roofInset.reduce((sum, p) => [sum[0] + p[0] / roofInset.length, sum[1] + p[1] / roofInset.length], [0, 0]);
+        const corners = roofInset.map((_, i) => i).sort((i, j) => hash(rec.id * 53 + i) - hash(rec.id * 53 + j)).slice(0, chimneyCount);
+        for (const i of corners) {
+          const p = roofInset[i], dx = centroid[0] - p[0], dz = centroid[1] - p[1], length = Math.hypot(dx, dz) || 1;
+          const x = p[0] + dx / length * 0.65, z = p[1] + dz / length * 0.65;
+          const center = pointInRing(roofInset, x, z) ? [x, z] : p;
+          const chimney = new THREE.BoxGeometry(0.9, 2.5, 0.9); chimney.translate(center[0], b.t + 1.25, center[1]); chimneyGeometries.push(chimney);
+        }
+      }
+    } else for (const half of halves) {
       if (half.length < 3) continue;
       const tris = THREE.ShapeUtils.triangulateShape(half.map(p => new THREE.Vector2(p[0], p[1])), []);
       for (const t of tris) { const q = [t[0], t[2], t[1]].map(k => [half[k][0], hAt(half[k]) + 0.02, half[k][1]]); tri(q[0], q[1], q[2], [0, 1, 0], rcol); }
@@ -369,6 +501,8 @@ export function buildWorld(scene, data, opts) {
           quad([p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]], n, cc.clone().multiplyScalar(0.8));
       }
     }
+    rec.roofFaceStart = roofFaceStart;
+    rec.roofFaceCount = rp.length / 9 - roofFaceStart;
   }
   const walls = new THREE.Group();
   WA.forEach((A, k) => {
@@ -392,6 +526,8 @@ export function buildWorld(scene, data, opts) {
   rg.computeVertexNormals();
   const roofs = new THREE.Mesh(rg, roofMat); roofs.castShadow = roofs.receiveShadow = true;
   scene.add(walls, roofs);
+  const chimneys = chimneyGeometries.length ? new THREE.Mesh(mergeGeometries(chimneyGeometries), chimneyMat) : null;
+  if (chimneys) { chimneys.castShadow = chimneys.receiveShadow = true; scene.add(chimneys); }
 
   // spatial hash for buildings
   const CELL = 40, grid = new Map();
@@ -409,7 +545,7 @@ export function buildWorld(scene, data, opts) {
   const near = (x, z) => grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || [];
   const reindexBuilding = b => { const i = blds.indexOf(b); if (i >= 0) insertBuilding(i, b); };
   const inside = (ring, x, z) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
-  const roofAt = (b, x, z) => b.gable ? (b.hAt ? b.hAt([x, z]) : b.top) : b.top;
+  const roofAt = (b, x, z) => b.gable || b.roof ? (b.hAt ? b.hAt([x, z]) : b.top) : b.top;
 
   // ------------ water ------------
   const waterMat = new THREE.MeshStandardMaterial({ color: '#3c5560', roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.92 });
@@ -535,7 +671,7 @@ export function buildWorld(scene, data, opts) {
   const buildingAt = (x, z) => { for (const i of near(x, z)) { const b = blds[i]; if (x >= b.minx && x <= b.maxx && z >= b.minz && z <= b.maxz && inside(b.ring, x, z)) return b; } return null; };
 
   const trees = buildTrees(scene, data.trees, terrain, opts, buildingAt);
-  return { terrain, outerG, blds, groundAt, collide, buildingAt, near, reindexBuilding, walls, roofs, wallMat, terrMat, waterMat, lake, ponds, trees, extraSurfaces, bounds: world.inner, world, photos: landmarkPhotos };
+  return { terrain, outerG, blds, groundAt, collide, buildingAt, roofAt, near, reindexBuilding, walls, roofs, chimneys, roofStats, wallMat, terrMat, waterMat, lake, ponds, trees, extraSurfaces, bounds: world.inner, world, photos: landmarkPhotos };
 }
 
 // Soft, lumpy crowns: clustered noisy puffs with outward normals and darker undersides.
@@ -600,26 +736,29 @@ function buildTrees(scene, bytes, terrain, opts, buildingAt) {
     let cx = 0, cz = 0;
     arr.forEach((t, i) => {
       const y = terrain.at(t.x, t.z), rnd = Math.sin(t.x * 3.1 + t.z * 7.7) * 0.5 + 0.5;
-      t.y = y; cx += t.x; cz += t.z;
+      t.y = y; t.crownBase = 0.35 + hash(t.x * 3.1 + t.z * 7.7) * 0.1;
+      t.crownRy = t.r * (0.75 + (t.h % 1) * 0.3) * 1.15;
+      cx += t.x; cz += t.z;
       const tr = 0.12 + t.h * 0.012;
-      m.compose(p.set(t.x, y - 0.3, t.z), q.identity(), s.set(tr, Math.max(1.5, t.h - t.r * 1.1), tr)); trunks.setMatrixAt(i, m);
+      const trunkHeight = t.con ? Math.max(1.5, t.h - t.r * 1.1) : Math.max(1.5, t.h * t.crownBase + t.crownRy * 0.16 + 0.3);
+      m.compose(p.set(t.x, y - 0.3, t.z), q.identity(), s.set(tr, trunkHeight, tr)); trunks.setMatrixAt(i, m);
     });
     const tint = (t, conifer = false) => {
       if (conifer) return c.set('#274b38').offsetHSL((t.c[0] % 9 - 4) * 0.003, 0.02, (t.c[1] % 9 - 4) * 0.006);
       const fall = Math.sin(t.x * 13.17 + t.z * 47.77) * 43758.5453;
       const season = fall - Math.floor(fall);
-      if (season < 0.55) {
-        const leaves = ['#d9772b', '#b8402a', '#e0b23a'];
+      if (season < 0.12) {
+        const leaves = ['#9a5a2c', '#8c4128', '#a8863a'];
         const hue = Math.sin(t.x * 5.7 + t.z * 11.9) * 0.012;
-        return c.set(leaves[Math.floor(season / 0.55 * leaves.length)]).offsetHSL(hue, 0.025, 0.015);
+        return c.set(leaves[Math.floor(season / 0.12 * leaves.length)]).offsetHSL(hue, 0.01, -0.005);
       }
       const k = 1.25; c.setRGB(Math.min(1, t.c[0] / 255 * k), Math.min(1, t.c[1] / 255 * k * 1.05), Math.min(1, t.c[2] / 255 * k)).convertSRGBToLinear();
       const hsl = {}; c.getHSL(hsl); c.setHSL(0.2 + (hsl.h - 0.2) * 0.35 + (t.c[0] % 7) * 0.006, Math.max(0.32, Math.min(0.6, hsl.s * 1.3)), Math.min(0.2, Math.max(0.07, hsl.l * 1.05))); return c;
     };
     dec.forEach((t, i) => {
-      const ry = t.r * (0.75 + (t.h % 1) * 0.3);
+      const ry = t.crownRy, base = t.y + t.h * t.crownBase;
       e.set(0, t.x * 13 % 6.28, (t.z % 1) * 0.2 - 0.1); q.setFromEuler(e);
-      m.compose(p.set(t.x, t.y + Math.max(ry + 1, t.h - ry), t.z), q, s.set(t.r * 0.95, ry, t.r * 0.95)); crowns.setMatrixAt(i, m); crowns.setColorAt(i, tint(t));
+      m.compose(p.set(t.x, base + ry * 0.9, t.z), q, s.set(t.r * 0.95 * 1.25, ry, t.r * 0.95 * 1.25)); crowns.setMatrixAt(i, m); crowns.setColorAt(i, tint(t));
     });
     con.forEach((t, i) => {
       const r = Math.min(t.r, t.h * 0.3);
