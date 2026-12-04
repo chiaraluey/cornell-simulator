@@ -379,7 +379,7 @@ export function buildWorld(scene, data, opts) {
   const chimneyMat = new THREE.MeshStandardMaterial({ color: '#8f8676', roughness: 0.95 });
   const col = new THREE.Color();
   const UVx = x => (x - ix0) / (ix1 - ix0), UVz = z => 1 - (z - iz0) / (iz1 - iz0);
-  const skipNames = new Set(['McGraw Tower', 'Uris Library', 'Willard Straight Hall', 'Sage Chapel', 'Goldwin Smith Hall', 'Bailey Hall', 'Morrill Hall', 'McGraw Hall', 'White Hall']);
+  const skipNames = new Set(['McGraw Tower', 'Uris Library', 'Willard Straight Hall', 'Sage Chapel', 'Goldwin Smith Hall', 'Bailey Hall', 'Morrill Hall', 'McGraw Hall', 'White Hall', 'Sibley Hall', 'Barnes Hall', 'Lincoln Hall', 'Baker Tower', 'North Baker Hall', 'South Baker Hall', 'Founders Hall', 'Boldt Hall', 'Boldt Tower', 'Lyon Hall', 'McFaddin', 'McFaddin Hall', 'Mcfaddin Hall']);
   for (const b of world.buildings) {
     const hist = HIST.has(b.n);
     let ring = []; for (let i = 0; i < b.r.length; i += 2) ring.push([b.r[i], b.r[i + 1]]);
