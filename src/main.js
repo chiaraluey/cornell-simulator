@@ -625,7 +625,7 @@ function stepPlayer(dt) {
 const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
 
 // ---------- camera ----------
-const camDir = new THREE.Vector3(), tmp = new THREE.Vector3(), INTRO = 5.5;
+const camDir = new THREE.Vector3(), tmp = new THREE.Vector3(), finalCamPos = new THREE.Vector3(), INTRO = 5.5;
 function updateCamera(dt) {
   const gs = settings.giant ? 3 : 1, sh = cam.view === 2 && P.mode !== 'fly' && !cam.fp ? 0.55 * cam.side * gs : 0;
   cam.target.lerp(tmp.set(P.pos.x + Math.cos(cam.yaw) * sh, P.pos.y + (P.mode === 'fly' ? 1.2 : 1.55) * gs, P.pos.z - Math.sin(cam.yaw) * sh), started ? 1 - Math.exp(-dt * 14) : 1);
@@ -649,8 +649,14 @@ function updateCamera(dt) {
   if (cam.intro > 0) { // opening shot: swoop in from above Cayuga Lake to behind the player
     if (keys.size || looks.size) cam.intro = Math.min(cam.intro, 0.6);
     cam.intro -= dt; const t = 1 - Math.max(0, cam.intro) / INTRO, e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    finalCamPos.copy(camera.position);
     tmp.set(cam.target.x - 520 + Math.sin(t * 2.2) * 90, cam.target.y + 340, cam.target.z - 640);
-    camera.position.lerpVectors(tmp, camera.position, e);
+    const ev = 1 - Math.sqrt(1 - e);
+    camera.position.x = tmp.x + (finalCamPos.x - tmp.x) * e;
+    camera.position.z = tmp.z + (finalCamPos.z - tmp.z) * e;
+    camera.position.y = tmp.y + (finalCamPos.y - tmp.y) * ev;
+    const b = W.buildingAt(camera.position.x, camera.position.z);
+    if (b) { const top = (b.hAt ? b.hAt([camera.position.x, camera.position.z]) : b.top) + 3; if (camera.position.y < top) camera.position.y = top; }
     if (cam.intro <= 0) document.body.classList.remove('cine');
   }
   const gy = W.groundAt(camera.position.x, camera.position.z, camera.position.y) + 0.4; if (camera.position.y < gy) camera.position.y = gy;
