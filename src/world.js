@@ -489,6 +489,7 @@ export function buildWorld(scene, data, opts) {
           const p = roofInset[i], dx = centroid[0] - p[0], dz = centroid[1] - p[1], length = Math.hypot(dx, dz) || 1;
           const x = p[0] + dx / length * 0.65, z = p[1] + dz / length * 0.65;
           const center = pointInRing(roofInset, x, z) ? [x, z] : p;
+          (rec.units ||= []).push({ x: center[0], z: center[1], sx: 0.45, sz: 0.45, y: b.t + 2.5, y0: b.t });
           const chimney = new THREE.BoxGeometry(0.9, 2.5, 0.9); chimney.translate(center[0], b.t + 1.25, center[1]); chimneyGeometries.push(chimney);
         }
       }
@@ -658,7 +659,7 @@ export function buildWorld(scene, data, opts) {
     for (let iter = 0; iter < 2; iter++) for (const i of near(p.x, p.z)) {
       const b = blds[i];
       if (p.x < b.minx - r || p.x > b.maxx + r || p.z < b.minz - r || p.z > b.maxz + r) continue;
-      if (b.units) for (const u of b.units) { // rooftop plant is solid
+      if (b.units) for (const u of b.units) { // rooftop units are solid
         if (yFeet >= u.y - 0.6 || yFeet < u.y0 - 1) continue;
         const ox = u.sx + r - Math.abs(p.x - u.x), oz = u.sz + r - Math.abs(p.z - u.z);
         if (ox > 0 && oz > 0) { if (ox < oz) p.x += Math.sign(p.x - u.x || 1) * ox; else p.z += Math.sign(p.z - u.z || 1) * oz; }
