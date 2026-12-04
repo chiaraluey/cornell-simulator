@@ -680,7 +680,7 @@ export function makeLandmarks(scene, W) {
     if (!(total > 0)) return;
     const length = size.length, depth = size.depth;
     const ux = Math.cos(size.angle), uz = Math.sin(size.angle), vx = -uz, vz = ux;
-    if (!['sibley', 'barnes', 'bakerTower', 'founders', 'boldt', 'lyon'].includes(kind)) {
+    if (!['sibley', 'barnes', 'lincoln', 'bakerTower', 'founders', 'boldt', 'lyon'].includes(kind)) {
       rec.ring = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [
         size.x + u * length / 2 * ux + v * depth / 2 * vx,
         size.z + u * length / 2 * uz + v * depth / 2 * vz,
