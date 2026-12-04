@@ -775,12 +775,22 @@ export function makeLandmarks(scene, W) {
     } else if (kind === 'barnes') {
       const inset = Math.max(2, Math.min(6, depth * 0.22)), rise = inset * 0.9;
       const eave = total * 0.58, radius = depth / 2, bodyLength = length - radius, bodyShift = radius / 2;
+      const apseX = -length / 2 + radius, bodyEnd = bodyShift + bodyLength / 2;
+      const footprint = [];
+      for (let i = 0; i <= 12; i++) {
+        const angle = Math.PI / 2 + i * Math.PI / 12;
+        footprint.push([apseX + Math.cos(angle) * radius, Math.sin(angle) * radius]);
+      }
+      footprint.push([bodyEnd, -radius], [bodyEnd, radius]);
+      rec.ring = footprint.map(([x, z]) => worldPoint(size, x, z));
+      rec.minx = Math.min(...rec.ring.map(p => p[0])); rec.maxx = Math.max(...rec.ring.map(p => p[0]));
+      rec.minz = Math.min(...rec.ring.map(p => p[1])); rec.maxz = Math.max(...rec.ring.map(p => p[1]));
+      W.reindexBuilding?.(rec);
       const body = new THREE.Group(); body.position.x = bodyShift; group.add(body);
       box(body, bodyLength, eave, depth, brick, 0, eave / 2, 0);
       box(body, bodyLength + 0.5, 0.9, depth + 0.5, stoneDark, 0, 0.45, 0);
       rows(body, bodyLength, depth, eave, true, 3);
       roof(body, bodyLength, depth, eave, rise, brick, brick, true);
-      const apseX = -length / 2 + radius;
       const apseWall = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, eave, 18, 1, true, Math.PI, Math.PI), brick);
       apseWall.position.set(apseX, eave / 2, 0); apseWall.castShadow = apseWall.receiveShadow = true; group.add(apseWall);
       const apseRise = Math.min(2.6, rise * 0.55);
