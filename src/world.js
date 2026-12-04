@@ -715,13 +715,20 @@ function crownGeometry(det = 0) {
   return mergeGeometries(parts);
 }
 function coniferGeometry() {
-  const parts = [0, 1, 2, 3].map(i => {
-    const r = 1 - i * 0.22, g = new THREE.ConeGeometry(r, 0.46 - i * 0.04, 9, 1, false).toNonIndexed(); g.translate(0, 0.23 + i * 0.21, 0);
-    const p = g.attributes.position, col = new Float32Array(p.count * 3);
-    for (let k = 0; k < p.count; k++) { const yy = p.getY(k) - (i * 0.21); col[k * 3] = col[k * 3 + 1] = col[k * 3 + 2] = 0.55 + 0.45 * Math.min(1, yy / 0.46) + (i * 0.04); }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
-  });
-  return mergeGeometries(parts);
+  const g = new THREE.ConeGeometry(1, 1, 12, 20, true).toNonIndexed();
+  g.translate(0, 0.5, 0);
+  const p = g.attributes.position, col = new Float32Array(p.count * 3);
+  for (let k = 0; k < p.count; k++) {
+    const y = p.getY(k), x = p.getX(k), z = p.getZ(k), angle = Math.atan2(z, x);
+    if (x || z) {
+      const branch = 1 + 0.075 * Math.sin(y * Math.PI * 14 + Math.sin(angle * 3) * 0.7) + 0.035 * Math.sin(y * Math.PI * 29 + angle * 6.1);
+      p.setXYZ(k, x * branch, y, z * branch);
+    }
+    const shade = (0.68 + 0.32 * y) * (0.96 + 0.04 * Math.sin(angle * 8 + y * 23));
+    col[k * 3] = col[k * 3 + 1] = col[k * 3 + 2] = shade;
+  }
+  p.needsUpdate = true; g.computeVertexNormals(); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeBoundingSphere();
+  return g;
 }
 function buildTrees(scene, bytes, terrain, opts, buildingAt) {
   const n = Math.floor(bytes.length / 9), dv = new DataView(bytes.buffer, bytes.byteOffset);
@@ -737,6 +744,7 @@ function buildTrees(scene, bytes, terrain, opts, buildingAt) {
   const coneGeo = coniferGeometry();
   const trunkGeo = new THREE.CylinderGeometry(0.7, 1, 1, 5, 1, true); trunkGeo.translate(0, 0.5, 0);
   const leafMat = addSnow(new THREE.MeshStandardMaterial({ roughness: 0.92, vertexColors: true, envMapIntensity: 0.5 }), false);
+  const coniferMat = addSnow(new THREE.MeshStandardMaterial({ roughness: 0.92, vertexColors: true, envMapIntensity: 0.5, side: THREE.DoubleSide }), false);
   { // leaf clumps: light/dark leaf texture in world space and a ragged, see-through silhouette
     const snowCompile = leafMat.onBeforeCompile; leafMat.customProgramCacheKey = () => 'leaf';
     leafMat.onBeforeCompile = sh => {
@@ -754,21 +762,21 @@ function buildTrees(scene, bytes, terrain, opts, buildingAt) {
   for (const arr of chunks.values()) {
     const dec = arr.filter(t => !t.con), con = arr.filter(t => t.con);
     const crowns = new THREE.InstancedMesh(crownGeo, leafMat, Math.max(1, dec.length));
-    const cones = new THREE.InstancedMesh(coneGeo, leafMat, Math.max(1, con.length));
+    const cones = new THREE.InstancedMesh(coneGeo, coniferMat, Math.max(1, con.length));
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, arr.length);
     crowns.count = dec.length; cones.count = con.length;
     let cx = 0, cz = 0;
     arr.forEach((t, i) => {
-      const y = terrain.at(t.x, t.z), rnd = Math.sin(t.x * 3.1 + t.z * 7.7) * 0.5 + 0.5;
-      t.y = y; t.crownBase = 0.35 + hash(t.x * 3.1 + t.z * 7.7) * 0.1;
-      t.crownRy = t.r * (0.75 + (t.h % 1) * 0.3) * 1.15;
+      const y = terrain.at(t.x, t.z);
+      t.y = y; t.crownBase = THREE.MathUtils.clamp(t.h * 0.3, 2.5, 6);
+      t.crownRy = (t.h - t.crownBase) / 2;
       cx += t.x; cz += t.z;
-      const tr = 0.12 + t.h * 0.012;
-      const trunkHeight = t.con ? Math.max(1.5, t.h - t.r * 1.1) : Math.max(1.5, t.h * t.crownBase + t.crownRy * 0.16 + 0.3);
+      const tr = (0.12 + t.h * 0.012) * 1.3;
+      const trunkHeight = t.con ? Math.max(1.5, t.h - t.r * 1.1) : Math.max(1.5, t.crownBase + t.crownRy * 0.16 + 0.3);
       m.compose(p.set(t.x, y - 0.3, t.z), q.identity(), s.set(tr, trunkHeight, tr)); trunks.setMatrixAt(i, m);
     });
     const tint = (t, conifer = false) => {
-      if (conifer) return c.set('#274b38').offsetHSL((t.c[0] % 9 - 4) * 0.003, 0.02, (t.c[1] % 9 - 4) * 0.006);
+      if (conifer) return c.set('#203a42').offsetHSL((t.c[0] % 11 - 5) * 0.004, (t.c[1] % 9 - 4) * 0.008, (t.c[2] % 11 - 5) * 0.004);
       const fall = Math.sin(t.x * 13.17 + t.z * 47.77) * 43758.5453;
       const season = fall - Math.floor(fall);
       if (season < 0.12) {
@@ -780,9 +788,9 @@ function buildTrees(scene, bytes, terrain, opts, buildingAt) {
       const hsl = {}; c.getHSL(hsl); c.setHSL(0.2 + (hsl.h - 0.2) * 0.35 + (t.c[0] % 7) * 0.006, Math.max(0.32, Math.min(0.6, hsl.s * 1.3)), Math.min(0.2, Math.max(0.07, hsl.l * 1.05))); return c;
     };
     dec.forEach((t, i) => {
-      const ry = t.crownRy, base = t.y + t.h * t.crownBase;
+      const ry = t.crownRy, base = t.y + t.crownBase, radius = Math.max(t.r * 0.95 * 1.25, ry * 0.45);
       e.set(0, t.x * 13 % 6.28, (t.z % 1) * 0.2 - 0.1); q.setFromEuler(e);
-      m.compose(p.set(t.x, base + ry * 0.9, t.z), q, s.set(t.r * 0.95 * 1.25, ry, t.r * 0.95 * 1.25)); crowns.setMatrixAt(i, m); crowns.setColorAt(i, tint(t));
+      m.compose(p.set(t.x, base + ry, t.z), q, s.set(radius, ry, radius)); crowns.setMatrixAt(i, m); crowns.setColorAt(i, tint(t));
     });
     con.forEach((t, i) => {
       const r = Math.min(t.r, t.h * 0.3);
