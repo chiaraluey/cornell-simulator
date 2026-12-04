@@ -371,3 +371,69 @@ body.cine .hud > *:not(.welcome):not(.toast) { opacity: 0; }
 .hist-t, .welcome-card h2, .talk-h b, .panel h3 { letter-spacing: -.015em; }
 .hist-k { font-style: normal; font-family: var(--ui); }
 .title h1 span { font-style: normal; font-weight: 300; }
+
+/* ---------- tech HUD: Rajdhani caps, hairlines, square corners, telemetry ---------- */
+:root { --hair: rgb(255 255 255 / .22); --tick: #e0352d; --track: .12em; }
+.eyebrow, .place span, .w-kicker, .tabs button, .sw-row > span, .keylist h4, .hist-band, .hist-k, .w-try b, .modes button, .btn, .w-go, .w-link, .title-note, .title-foot, .arrive span, .lbl.area, .seg button, .talk-h span, .hist small {
+  text-transform: uppercase; letter-spacing: var(--track);
+}
+.title h1, .place b, .arrive b, .hist-t, .welcome-card h2, .panel h3, .talk-h b { text-transform: uppercase; letter-spacing: .03em; font-weight: 700; }
+.title h1 { font-size: clamp(48px, 8.4vw, 112px); line-height: .9; }
+.title h1 span { font-weight: 400; letter-spacing: .14em; font-size: .42em; margin-top: .35em; color: rgb(255 255 255 / .82); }
+.title .eyebrow::before { width: 36px; height: 1px; background: var(--tick); }
+.title-bar { height: 1px; } .title-bar b { background: var(--tick); }
+.btn, .w-go { border-radius: 2px; font-weight: 700; font-size: 13.5px; }
+.btn { background: rgb(10 10 10 / .35); border: 1px solid var(--hair); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.btn.solid, .w-go { background: var(--tick); border: 1px solid var(--tick); box-shadow: none; }
+.btn.solid:hover, .w-go:hover { background: #f0443b; transform: none; }
+
+/* top-left: place + live telemetry */
+.hud-tl { border-left: 1px solid var(--tick); padding-left: 12px; }
+.place b { font-size: 25px; line-height: 1.05; }
+.place span { font-size: 12px; font-weight: 600; color: rgb(255 255 255 / .7); }
+.telemetry { margin-top: 6px; font: 600 11.5px/1.2 var(--mono); letter-spacing: .1em; color: rgb(255 255 255 / .62); text-shadow: var(--float); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.telemetry b { color: #fff; font-weight: 600; }
+.clock { text-transform: uppercase; letter-spacing: .1em; font-size: 12.5px; font-weight: 600; }
+
+/* icon rail and modes */
+.ib, .ib:hover, .ib.on { border-radius: 2px; }
+.ib.on { background: rgb(224 53 45 / .28); }
+.modes { gap: 2px; }
+.modes button { border-radius: 2px; font-size: 13.5px; font-weight: 700; padding: 6px 16px; }
+.modes button::before { content: attr(data-k); margin-right: 7px; font-weight: 500; color: rgb(255 255 255 / .45); }
+.modes button.on::after { left: 0; right: 0; bottom: 0; height: 1px; background: var(--tick); }
+
+/* minimap: thin ring with offset reticle ring */
+.minimap { border: 1px solid var(--hair); outline: 1px solid rgb(255 255 255 / .12); outline-offset: 5px; box-shadow: 0 8px 28px rgb(0 0 0 / .35); }
+
+/* keycaps: square outline */
+kbd, kbd.cap, .prompt kbd, .talk-opts kbd, .welcome kbd { border-radius: 2px; background: rgb(0 0 0 / .25); border: 1px solid rgb(255 255 255 / .5); box-shadow: none; color: #fff; font-weight: 700; }
+.prompt { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; }
+
+/* cards and panels: dark glass, square corners, hairline, red tick top-left */
+.panel, .hist, .talk, .welcome-card, .stamp p, .bubble { border-radius: 3px; border: 1px solid var(--hair); background: rgb(12 12 13 / .62); }
+.panel, .hist, .talk, .welcome-card { background-image: linear-gradient(var(--tick), var(--tick)), linear-gradient(var(--tick), var(--tick)); background-size: 22px 2px, 2px 22px; background-position: -1px -1px, -1px -1px; background-repeat: no-repeat; }
+.panel h3 { font-size: 16px; }
+.hist-band { color: var(--tick); font-size: 11.5px; font-weight: 700; }
+.hist-k { font-size: 11.5px; font-weight: 600; color: rgb(255 255 255 / .6); }
+.hist-t { font-size: 22px; }
+.talk-opts button, .w-item, .w-try span, #swatches .who, .keylist kbd, .seg, .days button { border-radius: 2px; }
+.talk-opts button:hover { transform: none; }
+.welcome-card h2 { font-size: 34px; }
+.w-try span { font-weight: 600; }
+.seg button.on { background: var(--tick); }
+
+/* toggles: square switch */
+input[type=checkbox] { border-radius: 2px; background: rgb(255 255 255 / .14); outline: 1px solid var(--hair); }
+input[type=checkbox]::after { border-radius: 1px; }
+input[type=checkbox]:checked { background: var(--tick); outline-color: var(--tick); }
+input[type=range] { accent-color: var(--tick); }
+
+/* labels and arrival */
+.lbl.big { text-transform: uppercase; letter-spacing: .08em; font-size: 13px; font-weight: 700; }
+.lbl.big::before { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 7px 2px 0; background: var(--tick); vertical-align: middle; }
+.arrive b { letter-spacing: .06em; }
+.arrive span { font-size: 13px; font-weight: 600; letter-spacing: .3em; }
+.arrive span::before, .arrive span::after { display: block; width: 34px; background: var(--tick); }
+.stamp-ring { border-radius: 4px; border: 2px solid var(--tick); }
+@media (max-width: 640px) { .telemetry { display: none; } .modes button::before { display: none; } }

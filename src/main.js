@@ -106,6 +106,15 @@ const landmarks = makeLandmarks(scene, W);
 const lamps = await makeLamps(scene, W);
 const lantern = new THREE.PointLight('#ffd3a0', 0, 45, 1.5); scene.add(lantern);
 const KX = W.world.k[0], KZ = W.world.k[1], [OLAT, OLON] = W.world.origin;
+const telDir = new THREE.Vector3(), telLast = new THREE.Vector3(); let telT = 0, telV = 0;
+function updateTelemetry(now) {
+  const lat = OLAT - P.pos.z / KZ, lon = OLON + P.pos.x / KX, dt = (now - telT) / 1000;
+  if (telT && dt > 0) telV += (Math.hypot(P.pos.x - telLast.x, P.pos.z - telLast.z) / dt - telV) * 0.5;
+  telLast.copy(P.pos); telT = now;
+  camera.getWorldDirection(telDir);
+  const hdg = (Math.round(Math.atan2(telDir.x, -telDir.z) * 180 / Math.PI) + 360) % 360;
+  $('telemetry').innerHTML = `<b>${lat.toFixed(4)}°N ${(-lon).toFixed(4)}°W</b> · ELEV <b>${Math.round(P.pos.y)} M</b> · HDG <b>${String(hdg).padStart(3, '0')}°</b> · <b>${(telV * 2.237).toFixed(1)}</b> MPH`;
+}
 const ll = (lat, lon) => [(lon - OLON) * KX, -(lat - OLAT) * KZ];
 const AREAS = [
   ['Ho Plaza', 42.44700, -76.48485, 'Central Campus'], ['Arts Quad', 42.44890, -76.48385, 'Central Campus'],
@@ -704,7 +713,7 @@ function loop(now) {
   if ((treeT -= dt) < 0) { treeT = 0.4; W.trees.update(camera.position, hi ? (P.mode === 'fly' ? 3200 : 1800) : (P.mode === 'fly' ? 1600 : 650)); }
   if (frame % 2 === 0) updateLabels();
   if (started) updateCompass();
-  if (frame % 15 === 0 && started) { updatePlace(); updatePrompt(); drawMini(); store.pos = P.onTower ? null : [P.pos.x, P.pos.y, P.pos.z]; if (frame % 300 === 0) save(); }
+  if (frame % 15 === 0 && started) { updateTelemetry(now); updatePlace(); updatePrompt(); drawMini(); store.pos = P.onTower ? null : [P.pos.x, P.pos.y, P.pos.z]; if (frame % 300 === 0) save(); }
   else if (frame % 3 === 0 && started) drawMini();
   if (frame % 30 === 0 || wx.dirty) {
     wx.dirty = false;

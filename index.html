@@ -37,6 +37,7 @@
   <div class="compass" id="compass"><div id="compassStrip"></div><i></i></div>
   <div class="hud-tl">
     <div class="place" id="place"><span id="placeSub"></span><b id="placeName">Ho Plaza</b></div>
+    <div class="telemetry" id="telemetry"></div>
   </div>
   <div class="hud-tr">
     <button class="ib" id="searchBtn" title="Search places (/)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
@@ -51,9 +52,9 @@
   <div class="fps" id="fps" hidden></div>
   <div class="race" id="race" hidden></div>
   <div class="modes" id="modes">
-    <button title="Walk (1)" data-m="walk" class="on">Walk</button>
-    <button title="Bike (2)" data-m="bike">Bike</button>
-    <button title="Fly (3)" data-m="fly">Fly</button>
+    <button title="Walk (1)" data-m="walk" data-k="1" class="on">Walk</button>
+    <button title="Bike (2)" data-m="bike" data-k="2">Bike</button>
+    <button title="Fly (3)" data-m="fly" data-k="3">Fly</button>
   </div>
   <canvas class="minimap" id="minimap" width="360" height="360" title="Map (M)"></canvas>
   <div class="keys" id="keys"><kbd>E</kbd> interact <kbd>B</kbd> bucket list <kbd>H</kbd> all controls</div>
