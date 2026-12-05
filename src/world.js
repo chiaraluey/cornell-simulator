@@ -2,22 +2,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const loadBin = async (u, onp) => new Uint8Array(await (await fetch(u)).arrayBuffer());
-const loadOptionalBin = async u => {
-  try {
-    const r = await fetch(u);
-    return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
-  } catch {
-    return null;
-  }
-};
 
 export async function loadWorld(progress) {
-  const files = ['data/world.json', 'data/terrain.bin', 'data/outer.bin', 'data/trees.bin', 'data/roofs.bin'];
+  const files = ['data/world.json', 'data/terrain.bin', 'data/outer.bin', 'data/trees.bin'];
   let done = 0; const tick = () => progress(++done / (files.length + 5));
-  const [world, terr, outer, trees, roofs] = await Promise.all([
+  const [world, terr, outer, trees] = await Promise.all([
     fetch(files[0]).then(r => r.json()).then(j => (tick(), j)),
     loadBin(files[1]).then(b => (tick(), b)), loadBin(files[2]).then(b => (tick(), b)), loadBin(files[3]).then(b => (tick(), b)),
-    loadOptionalBin(files[4]).then(b => (tick(), b)),
   ]);
   const tl = new THREE.TextureLoader();
   const loadTex = u => new Promise(res => tl.load(u, t => { t.colorSpace = THREE.SRGBColorSpace; tick(); res(t); }));
@@ -27,7 +18,7 @@ export async function loadWorld(progress) {
   // a missing photo falls back to neutral gray (the shader doubles it) instead of blocking the load
   const grass = grassImg ? new THREE.Texture(grassImg) : new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
   grass.needsUpdate = true; grass.colorSpace = THREE.NoColorSpace; grass.wrapS = grass.wrapT = THREE.RepeatWrapping; grass.anisotropy = 8;
-  return { world, terr, outer, trees, roofs, aerial, outerTex, photos: { stone, brick }, grass };
+  return { world, terr, outer, trees, aerial, outerTex, photos: { stone, brick }, grass };
 }
 
 function heightGrid(bytes, b) {
@@ -46,24 +37,6 @@ function heightGrid(bytes, b) {
     return H[i + w + 1] + (H[i + w] - H[i + w + 1]) * (1 - tc) + (H[i + 1] - H[i + w + 1]) * (1 - tr);
   };
   return { w, h, H, x0, x1, z0, z1, dx, dz, at };
-}
-
-function parseRoofBin(bytes) {
-  const roofs = new Map();
-  if (!bytes || bytes.length < 4) return roofs;
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const count = dv.getUint32(0, true);
-  let offset = 4;
-  for (let i = 0; i < count; i++) {
-    const id = dv.getUint32(offset, true), vertexCount = dv.getUint32(offset + 4, true), triangleCount = dv.getUint32(offset + 8, true);
-    offset += 12;
-    const vertices = new Float32Array(vertexCount * 3);
-    for (let j = 0; j < vertices.length; j++, offset += 4) vertices[j] = dv.getFloat32(offset, true);
-    const indices = new Uint32Array(triangleCount * 3);
-    for (let j = 0; j < indices.length; j++, offset += 4) indices[j] = dv.getUint32(offset, true);
-    roofs.set(id, { vertices, indices });
-  }
-  return roofs;
 }
 
 function gridMesh(g, mat, skip, drop = 0) {
@@ -347,7 +320,6 @@ function clipHalf(ring, f, sign) {
 
 export function buildWorld(scene, data, opts) {
   const { world } = data;
-  const lidarRoofs = parseRoofBin(data.roofs);
   const toGame = (lat, lon) => [(lon - world.origin[1]) * world.k[0], -(lat - world.origin[0]) * world.k[1]];
   const coreA = toGame(42.4525, -76.4920), coreB = toGame(42.4435, -76.4740);
   const core = [Math.min(coreA[0], coreB[0]), Math.max(coreA[0], coreB[0]), Math.min(coreA[1], coreB[1]), Math.max(coreA[1], coreB[1])];
@@ -381,94 +353,6 @@ export function buildWorld(scene, data, opts) {
   const wallMats = STY.map(st => { const fac = facadeTextures(st, data.photos); return tintByMask(addSnow(new THREE.MeshStandardMaterial({ map: fac.map, normalMap: fac.normal, normalScale: new THREE.Vector2(1.2, 1.2), roughnessMap: fac.rough, vertexColors: true, side: THREE.DoubleSide, roughness: st === 'modern' ? 0.8 : 1, envMapIntensity: 1.2, metalness: st === 'modern' ? 0.15 : 0, emissiveMap: fac.lit, emissive: new THREE.Color('#ffd9a0'), emissiveIntensity: 0 }), true)); });
   const wallMat = { set emissiveIntensity(v) { wallMats.forEach(m => m.emissiveIntensity = v); } };
   const roofMat = addSnow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), true, true);
-  const makeRoofIndex = (roof, ring) => {
-    const { vertices, indices } = roof;
-    let minx = Infinity, maxx = -Infinity, minz = Infinity, maxz = -Infinity;
-    for (let i = 0; i < vertices.length; i += 3) {
-      minx = Math.min(minx, vertices[i]); maxx = Math.max(maxx, vertices[i]);
-      minz = Math.min(minz, vertices[i + 2]); maxz = Math.max(maxz, vertices[i + 2]);
-    }
-    const cols = Math.max(1, Math.ceil(maxx - minx)), rows = Math.max(1, Math.ceil(maxz - minz));
-    const cellBounds = (x, z) => [
-      Math.max(0, Math.min(cols - 1, Math.floor(x - minx))),
-      Math.max(0, Math.min(rows - 1, Math.floor(z - minz))),
-    ];
-    const count = new Uint32Array(cols * rows);
-    const bounds = [];
-    for (let t = 0; t < indices.length; t += 3) {
-      const ia = indices[t] * 3, ib = indices[t + 1] * 3, ic = indices[t + 2] * 3;
-      const x0 = Math.min(vertices[ia], vertices[ib], vertices[ic]), x1 = Math.max(vertices[ia], vertices[ib], vertices[ic]);
-      const z0 = Math.min(vertices[ia + 2], vertices[ib + 2], vertices[ic + 2]), z1 = Math.max(vertices[ia + 2], vertices[ib + 2], vertices[ic + 2]);
-      const [c0, r0] = cellBounds(x0, z0), [c1, r1] = cellBounds(x1, z1);
-      bounds.push([c0, r0, c1, r1]);
-      for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) count[r * cols + c]++;
-    }
-    const offsets = new Uint32Array(count.length + 1);
-    for (let i = 0; i < count.length; i++) offsets[i + 1] = offsets[i] + count[i];
-    const cursor = offsets.slice(0, -1), triangles = new Uint32Array(offsets[count.length]);
-    bounds.forEach(([c0, r0, c1, r1], t) => {
-      for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) triangles[cursor[r * cols + c]++] = t;
-    });
-    const sample = (x, z) => {
-      if (x < minx - 1e-4 || x > maxx + 1e-4 || z < minz - 1e-4 || z > maxz + 1e-4) return null;
-      const [c, r] = cellBounds(x, z), cell = r * cols + c;
-      let height = null;
-      for (let k = offsets[cell]; k < offsets[cell + 1]; k++) {
-        const t = triangles[k] * 3, ia = indices[t] * 3, ib = indices[t + 1] * 3, ic = indices[t + 2] * 3;
-        const ax = vertices[ia], az = vertices[ia + 2], bx = vertices[ib], bz = vertices[ib + 2], cx = vertices[ic], cz = vertices[ic + 2];
-        const den = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
-        if (Math.abs(den) < 1e-9) continue;
-        const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / den;
-        const v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / den, w = 1 - u - v;
-        if (u >= -1e-5 && v >= -1e-5 && w >= -1e-5) {
-          const y = u * vertices[ia + 1] + v * vertices[ib + 1] + w * vertices[ic + 1];
-          height = height === null ? y : Math.max(height, y);
-        }
-      }
-      return height;
-    };
-    const edgeSamples = ring.map(() => []);
-    for (let i = 0; i < vertices.length; i += 3) {
-      for (let e = 0; e < ring.length; e++) {
-        const a = ring[e], b = ring[(e + 1) % ring.length], dx = b[0] - a[0], dz = b[1] - a[1];
-        const t = Math.max(0, Math.min(1, ((vertices[i] - a[0]) * dx + (vertices[i + 2] - a[1]) * dz) / (dx * dx + dz * dz || 1)));
-        const d = Math.hypot(vertices[i] - a[0] - dx * t, vertices[i + 2] - a[1] - dz * t);
-        if (d < 0.08) edgeSamples[e].push([t, vertices[i + 1]]);
-      }
-    }
-    for (const samples of edgeSamples) samples.sort((a, b) => a[0] - b[0]);
-    const edgeHeight = (x, z) => {
-      let best = null;
-      for (let e = 0; e < ring.length; e++) {
-        const a = ring[e], b = ring[(e + 1) % ring.length], dx = b[0] - a[0], dz = b[1] - a[1];
-        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
-        const d2 = (x - a[0] - dx * t) ** 2 + (z - a[1] - dz * t) ** 2;
-        if (!best || d2 < best.d2) best = { e, t, d2 };
-      }
-      const samples = edgeSamples[best.e];
-      if (!samples.length) return vertices[1];
-      let lo = samples[0], hi = samples[samples.length - 1];
-      for (let i = 1; i < samples.length; i++) if (samples[i][0] >= best.t) { lo = samples[i - 1]; hi = samples[i]; break; }
-      if (lo && hi) {
-        const f = hi[0] === lo[0] ? 0 : (best.t - lo[0]) / (hi[0] - lo[0]);
-        return lo[1] + (hi[1] - lo[1]) * f;
-      }
-      return vertices[1];
-    };
-    return { ...roof, minx, maxx, minz, maxz, cols, rows, offsets, triangles, sample, edgeHeight };
-  };
-  const densifyRing = (ring, spacing) => {
-    const dense = [];
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i], c = ring[(i + 1) % ring.length], length = Math.hypot(c[0] - a[0], c[1] - a[1]);
-      const steps = Math.max(1, Math.ceil(length / spacing));
-      for (let j = 0; j < steps; j++) {
-        const t = j / steps;
-        dense.push([a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t]);
-      }
-    }
-    return dense;
-  };
   const landmarkPhotos = Object.fromEntries(Object.entries(data.photos || {}).map(([style, image]) => {
     if (!image) return [style, null];
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = 512;
@@ -491,14 +375,13 @@ export function buildWorld(scene, data, opts) {
     for (const q of ok ? [a, b, c] : [a, c, b]) { rp.push(q[0], q[1], q[2]); rc.push(cc.r, cc.g, cc.b); }
   };
   const quad = (a, b, c, d, ny, cc) => { tri(a, b, c, ny, cc); tri(a, c, d, ny, cc); };
-  const blds = [], roofStats = { eligible: 0, mansard: 0, fallback: 0, lidar: 0 }, chimneyGeometries = [];
+  const blds = [], roofStats = { eligible: 0, mansard: 0, fallback: 0 }, chimneyGeometries = [];
   const chimneyMat = new THREE.MeshStandardMaterial({ color: '#8f8676', roughness: 0.95 });
   const col = new THREE.Color();
   const UVx = x => (x - ix0) / (ix1 - ix0), UVz = z => 1 - (z - iz0) / (iz1 - iz0);
   const skipNames = new Set(['McGraw Tower', 'Uris Library', 'Willard Straight Hall', 'Sage Chapel', 'Goldwin Smith Hall', 'Bailey Hall', 'Morrill Hall', 'McGraw Hall', 'White Hall', 'Sibley Hall', 'Barnes Hall', 'Lincoln Hall', 'Baker Tower', 'North Baker Hall', 'South Baker Hall', 'Founders Hall', 'Boldt Hall', 'Boldt Tower', 'Lyon Hall', 'McFaddin', 'McFaddin Hall', 'Mcfaddin Hall']);
   for (const b of world.buildings) {
     const hist = HIST.has(b.n);
-    const lidarData = lidarRoofs.get(b.id);
     let ring = []; for (let i = 0; i < b.r.length; i += 2) ring.push([b.r[i], b.r[i + 1]]);
     let area = ringArea(ring) * 2;
     if (area < 0) ring.reverse(); // CCW in x/z (x right, z down) => outward normals computed below
@@ -506,20 +389,11 @@ export function buildWorld(scene, data, opts) {
     let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
     for (const [x, z] of ring) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }
     const cx = (minx + maxx) / 2, cz = (minz + maxz) / 2, central = cx >= core[0] && cx <= core[1] && cz >= core[2] && cz <= core[3];
-    const originalHeight = b.t - b.b, roofCandidate = !lidarData && !custom && (central || hist) && (b.k || 0) !== 1 && !b.g && originalHeight >= 6 && originalHeight <= 28 && absoluteArea >= 150 && absoluteArea <= 6000;
-    if (!lidarData && hist && !b.g && !roofCandidate && b.r.length >= 8) addRidge(b);
+    const originalHeight = b.t - b.b, roofCandidate = !custom && (central || hist) && (b.k || 0) !== 1 && !b.g && originalHeight >= 6 && originalHeight <= 28 && absoluteArea >= 150 && absoluteArea <= 6000;
+    if (hist && !b.g && !roofCandidate && b.r.length >= 8) addRidge(b);
     const rec = { ring, base: b.b, top: b.t, name, kind: b.k || 0, minx, maxx, minz, maxz, cx, cz, id: b.id };
     blds.push(rec);
     if (custom) { rec.custom = true; continue; }
-    if (lidarData) {
-      rec.lidarRoof = makeRoofIndex(lidarData, ring);
-      rec.roof = true;
-      rec.hAt = p => {
-        const height = rec.lidarRoof.sample(p[0], p[1]);
-        return height === null ? rec.lidarRoof.edgeHeight(p[0], p[1]) : height;
-      };
-      roofStats.lidar++;
-    }
     const roofFaceStart = rp.length / 9;
     let roofInset = null, roofD = 0, roofRise = 0, roofEave = 0;
     if (roofCandidate) {
@@ -536,10 +410,8 @@ export function buildWorld(scene, data, opts) {
         roofStats.mansard++;
       } else roofStats.fallback++;
     }
-    let hAt = rec.hAt || (() => b.t), halves = [ring];
-    if (rec.lidarRoof) {
-      hAt = rec.hAt;
-    } else if (rec.roof) {
+    let hAt = () => b.t, halves = [ring];
+    if (rec.roof) {
       hAt = p => {
         if (pointInOrOnRing(roofInset, p)) return b.t;
         for (let i = 0; i < ring.length; i++) {
@@ -590,9 +462,8 @@ export function buildWorld(scene, data, opts) {
     const corn = new THREE.Color(PALETTE.trim).convertSRGBToLinear();
     const floorH = (rec.kind === 1 ? 2.9 : 3.6) * (0.95 + hash(b.id * 17 + 3) * 0.15), bay = (rec.kind === 1 ? 3.4 : 3.8) * (0.85 + hash(b.id * 23 + 7) * 0.4);
     let u0 = hash(b.id) * 8;
-    const wallRing = rec.lidarRoof ? densifyRing(ring, 2) : ring;
-    for (let i = 0; i < wallRing.length; i++) {
-      const a = wallRing[i], c = wallRing[(i + 1) % wallRing.length];
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], c = ring[(i + 1) % ring.length];
       const L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 0.05) continue;
       const nx = (c[1] - a[1]) / L, nz = -(c[0] - a[0]) / L;
       const ha = hAt(a), hc = hAt(c), y0 = b.b;
@@ -611,22 +482,7 @@ export function buildWorld(scene, data, opts) {
         quad([ai[0], t0, ai[1]], [ci[0], t0, ci[1]], [ci[0], t1, ci[1]], [ai[0], t1, ai[1]], [-nx, 0, -nz], rcol);
       }
     }
-    if (rec.lidarRoof) {
-      const vertices = rec.lidarRoof.vertices, indices = rec.lidarRoof.indices;
-      for (let i = 0; i < indices.length; i += 3) {
-        const ia = indices[i] * 3, ib = indices[i + 1] * 3, ic = indices[i + 2] * 3;
-        const a = [vertices[ia], vertices[ia + 1], vertices[ia + 2]];
-        const c = [vertices[ib], vertices[ib + 1], vertices[ib + 2]];
-        const d = [vertices[ic], vertices[ic + 1], vertices[ic + 2]];
-        tv.set(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
-        tw.set(d[0] - a[0], d[1] - a[1], d[2] - a[2]);
-        const normal = tv.clone().cross(tw);
-        const slope = Math.atan2(Math.hypot(normal.x, normal.z), Math.abs(normal.y)) * 180 / Math.PI;
-        if (slope > 20) rcol.set(['#454e4b', '#505752', '#414b48'][Math.floor(hash((b.id * 31 + i) % 9973) * 3)]);
-        else rcol.set(['#9a978f', '#a8a49a', '#8e8c86', '#b1ada3'][Math.floor(hash((b.id * 17 + i) % 991) * 4)]);
-        tri(a, c, d, [0, 1, 0], rcol);
-      }
-    } else if (rec.roof && roofInset) {
+    if (rec.roof && roofInset) {
       for (let i = 0; i < ring.length; i++) {
         const a = ring[i], c = ring[(i + 1) % ring.length], ai = roofInset[i], ci = roofInset[(i + 1) % ring.length];
         const L = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, nx = (c[1] - a[1]) / L, nz = -(c[0] - a[0]) / L;
