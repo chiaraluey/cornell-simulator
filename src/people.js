@@ -98,7 +98,7 @@ export function makePeople({ scene, camera, P, npcs, PLACES, toast, wx, C, playe
         const hit = [...placed, ...blockers].find(q => intersects(r, q));
         if (!hit) break;
         if (tries === 4) { b.el.hidden = true; break; }
-        y -= hit.height + 4;
+        y = hit.top - 4 - r.height < 0 ? hit.bottom + 4 + r.height : hit.top - 4;
         tries++;
       }
       if (!b.el.hidden && r) {
