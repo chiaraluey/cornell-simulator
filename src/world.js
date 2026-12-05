@@ -467,7 +467,25 @@ export function buildWorld(scene, data, opts) {
       }
       return vertices[1];
     };
-    return { ...roof, minx, maxx, minz, maxz, cols, rows, offsets, triangles, sample, edgeHeight };
+    const insideRing = (x, z) => {
+      let contained = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const a = ring[i], b = ring[j];
+        if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) contained = !contained;
+      }
+      return contained;
+    };
+    const inHole = (x, z) => {
+      if (!insideRing(x, z) || sample(x, z) !== null) return false;
+      let distanceSq = Infinity;
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], b = ring[(i + 1) % ring.length], dx = b[0] - a[0], dz = b[1] - a[1];
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+        distanceSq = Math.min(distanceSq, (x - a[0] - dx * t) ** 2 + (z - a[1] - dz * t) ** 2);
+      }
+      return distanceSq > 1;
+    };
+    return { ...roof, minx, maxx, minz, maxz, cols, rows, offsets, triangles, sample, edgeHeight, inHole };
   };
   const densifyRing = (ring, spacing) => {
     const dense = [];
@@ -736,6 +754,8 @@ export function buildWorld(scene, data, opts) {
   const near = (x, z) => grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || [];
   const reindexBuilding = b => { const i = blds.indexOf(b); if (i >= 0) insertBuilding(i, b); };
   const inside = (ring, x, z) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  const isRoofHole = (b, x, z) => !!b.lidarRoof?.inHole(x, z);
+  const buildingContains = (b, x, z) => inside(b.ring, x, z) && !isRoofHole(b, x, z);
   const unitLocal = (u, x, z) => {
     const angle = u.angle || 0, dx = x - u.x, dz = z - u.z;
     const lx = Math.cos(angle) * dx + Math.sin(angle) * dz;
@@ -751,13 +771,15 @@ export function buildWorld(scene, data, opts) {
     const [lx, lz] = unitLocal(u, x, z);
     return u.heightAt ? u.heightAt(lx, lz) : u.y;
   };
-  const baseRoofAt = (b, x, z) => b.gable || b.roof ? (b.hAt ? b.hAt([x, z]) : b.top) : b.top;
+  const baseRoofAt = (b, x, z) => isRoofHole(b, x, z) ? -Infinity : b.gable || b.roof ? (b.hAt ? b.hAt([x, z]) : b.top) : b.top;
   const roofAt = (b, x, z) => {
+    if (isRoofHole(b, x, z)) return -Infinity;
     let top = baseRoofAt(b, x, z);
     if (b.units) for (const u of b.units) if (u.standable !== false && unitContains(u, x, z)) top = Math.max(top, unitTopAt(u, x, z));
     return top;
   };
   const solidTopAt = (b, x, z) => {
+    if (isRoofHole(b, x, z)) return -Infinity;
     let top = baseRoofAt(b, x, z);
     if (b.units) for (const u of b.units) if (unitContains(u, x, z)) top = Math.max(top, unitTopAt(u, x, z));
     return top;
@@ -852,9 +874,10 @@ export function buildWorld(scene, data, opts) {
     for (const i of near(x, z)) {
       const b = blds[i];
       if (x < b.minx || x > b.maxx || z < b.minz || z > b.maxz) continue;
+      const inHole = isRoofHole(b, x, z);
       const top = baseRoofAt(b, x, z);
-      if (yRef >= top - 1.3 && top > y && inside(b.ring, x, z)) y = top;
-      if (b.units) for (const u of b.units) if (u.standable !== false && unitContains(u, x, z)) {
+      if (yRef >= top - 1.3 && top > y && buildingContains(b, x, z)) y = top;
+      if (!inHole && b.units) for (const u of b.units) if (u.standable !== false && unitContains(u, x, z)) {
         const unitTop = unitTopAt(u, x, z);
         if (yRef >= unitTop - 1.3 && unitTop > y) y = unitTop;
       }
@@ -866,7 +889,8 @@ export function buildWorld(scene, data, opts) {
     for (let iter = 0; iter < 2; iter++) for (const i of near(p.x, p.z)) {
       const b = blds[i];
       if (p.x < b.minx - r || p.x > b.maxx + r || p.z < b.minz - r || p.z > b.maxz + r) continue;
-      if (b.units) for (const u of b.units) { // rooftop units are solid
+      const inHole = isRoofHole(b, p.x, p.z);
+      if (!inHole && b.units) for (const u of b.units) { // rooftop units are solid
         const angle = u.angle || 0, dx = p.x - u.x, dz = p.z - u.z;
         const lx = Math.cos(angle) * dx + Math.sin(angle) * dz;
         const lz = -Math.sin(angle) * dx + Math.cos(angle) * dz;
@@ -887,10 +911,10 @@ export function buildWorld(scene, data, opts) {
           p.z += Math.sin(angle) * pushX + Math.cos(angle) * pushZ;
         }
       }
-      const ins = inside(b.ring, p.x, p.z);
+      const ins = buildingContains(b, p.x, p.z);
       const stepTop = yFeet + 0.6;
-      if (ins && prev && inside(b.ring, prev.x, prev.z) && baseRoofAt(b, prev.x, prev.z) <= stepTop && baseRoofAt(b, p.x, p.z) > stepTop) {
-        const blockedAt = (x, z) => inside(b.ring, x, z) && baseRoofAt(b, x, z) > stepTop;
+      if (ins && prev && buildingContains(b, prev.x, prev.z) && baseRoofAt(b, prev.x, prev.z) <= stepTop && baseRoofAt(b, p.x, p.z) > stepTop) {
+        const blockedAt = (x, z) => buildingContains(b, x, z) && baseRoofAt(b, x, z) > stepTop;
         const nextX = p.x, nextZ = p.z;
         if (blockedAt(nextX, prev.z)) p.x = prev.x;
         if (blockedAt(prev.x, nextZ)) p.z = prev.z;
@@ -915,7 +939,7 @@ export function buildWorld(scene, data, opts) {
       }
     }
   };
-  const buildingAt = (x, z) => { for (const i of near(x, z)) { const b = blds[i]; if (x >= b.minx && x <= b.maxx && z >= b.minz && z <= b.maxz && inside(b.ring, x, z)) return b; } return null; };
+  const buildingAt = (x, z) => { for (const i of near(x, z)) { const b = blds[i]; if (x >= b.minx && x <= b.maxx && z >= b.minz && z <= b.maxz && buildingContains(b, x, z)) return b; } return null; };
 
   const trees = buildTrees(scene, data.trees, terrain, opts, buildingAt);
   return { terrain, outerG, blds, groundAt, collide, buildingAt, roofAt, solidTopAt, near, reindexBuilding, walls, roofs, chimneys, roofStats, wallMat, terrMat, waterMat, lake, ponds, trees, extraSurfaces, bounds: world.inner, world, photos: landmarkPhotos };
