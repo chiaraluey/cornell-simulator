@@ -10,14 +10,23 @@ const loadOptionalBin = async u => {
     return null;
   }
 };
+const loadOptionalJson = async u => {
+  try {
+    const r = await fetch(u);
+    return r.ok ? await r.json() : {};
+  } catch {
+    return {};
+  }
+};
 
 export async function loadWorld(progress) {
-  const files = ['data/world.json', 'data/terrain.bin', 'data/outer.bin', 'data/trees.bin', 'data/roofs.bin'];
+  const files = ['data/world.json', 'data/terrain.bin', 'data/outer.bin', 'data/trees.bin', 'data/roofs.bin', 'data/levels.json'];
   let done = 0; const tick = () => progress(++done / (files.length + 5));
-  const [world, terr, outer, trees, roofs] = await Promise.all([
+  const [world, terr, outer, trees, roofs, levels] = await Promise.all([
     fetch(files[0]).then(r => r.json()).then(j => (tick(), j)),
     loadBin(files[1]).then(b => (tick(), b)), loadBin(files[2]).then(b => (tick(), b)), loadBin(files[3]).then(b => (tick(), b)),
     loadOptionalBin(files[4]).then(b => (tick(), b)),
+    loadOptionalJson(files[5]).then(j => (tick(), j)),
   ]);
   const tl = new THREE.TextureLoader();
   const loadTex = u => new Promise(res => tl.load(u, t => { t.colorSpace = THREE.SRGBColorSpace; tick(); res(t); }));
@@ -27,7 +36,7 @@ export async function loadWorld(progress) {
   // a missing photo falls back to neutral gray (the shader doubles it) instead of blocking the load
   const grass = grassImg ? new THREE.Texture(grassImg) : new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
   grass.needsUpdate = true; grass.colorSpace = THREE.NoColorSpace; grass.wrapS = grass.wrapT = THREE.RepeatWrapping; grass.anisotropy = 8;
-  return { world, terr, outer, trees, roofs, aerial, outerTex, photos: { stone, brick }, grass };
+  return { world, terr, outer, trees, roofs, levels, aerial, outerTex, photos: { stone, brick }, grass };
 }
 
 function heightGrid(bytes, b) {
@@ -226,6 +235,9 @@ const tintByMask = mat => {
 const HIST = new Set(['Morrill Hall', 'White Hall', 'McGraw Hall', 'Uris Library', 'Lincoln Hall', 'Franklin Hall', 'Tjaden Hall', 'Stimson Hall', 'Sage Hall',
   'Sage Chapel', 'Barnes Hall', 'Willard Straight Hall', 'Risley Hall', 'Balch Hall', 'Anabel Taylor Hall', 'Myron Taylor Hall', 'Boardman Hall', 'Cascadilla Hall',
   'Lyon Hall', 'McFaddin Hall', 'Boldt Hall', 'Boldt Tower', 'Baker Tower', 'Founders Hall', 'North Baker Hall', 'South Baker Hall', 'Sheldon Court', 'Llenroc', 'A.D. White House']);
+const BRICK = new Set(['Warren Hall', 'Kennedy Hall', 'Roberts Hall', 'Mann Library', 'Fernow Hall', 'Rice Hall', 'Caldwell Hall', 'Comstock Hall',
+  'Statler Hall', 'Rand Hall', 'Risley Hall', 'Martha Van Rensselaer Hall', 'Day Hall', 'Bradfield Hall', 'Emerson Hall', 'Wing Hall',
+  'Stocking Hall', 'Morrison Hall', 'Riley-Robb Hall']);
 export const PALETTE = {
   limestone: '#cbbfa6',
   brick: '#9c4a36',
@@ -568,9 +580,9 @@ export function buildWorld(scene, data, opts) {
     const h = hash(b.id % 100000);
     let pal = PAL.stone;
     if (rec.kind === 1) pal = PAL.house;
+    else if (BRICK.has(name)) pal = PAL.brick;
     else if (central) {
       if (b.t - b.b > 30 && h > 0.6) pal = PAL.modern;
-      else if (h < 0.12) pal = PAL.brick;
       else pal = PAL.llenroc;
     } else if (hist) pal = PAL.hist;
     else if (rec.kind === 3) pal = ['#dfe8e6'];
@@ -588,7 +600,13 @@ export function buildWorld(scene, data, opts) {
     else if (b.g) rcol.set(rec.kind === 1 ? ['#414b49', '#55574e', '#4b514c', '#55463e', '#3b4643'][Math.floor(h2 * 5)] : ['#3b4645', '#48524e', '#4a4b43', '#405b50'][Math.floor(h2 * 4)]);
     else rcol.set(['#424c49', '#4b5550', '#3d4845', '#51584f', '#3d4545'][Math.floor(h2 * 5)]);
     const corn = new THREE.Color(PALETTE.trim).convertSRGBToLinear();
-    const floorH = (rec.kind === 1 ? 2.9 : 3.6) * (0.95 + hash(b.id * 17 + 3) * 0.15), bay = (rec.kind === 1 ? 3.4 : 3.8) * (0.85 + hash(b.id * 23 + 7) * 0.4);
+    const defaultFloorH = (rec.kind === 1 ? 2.9 : 3.6) * (0.95 + hash(b.id * 17 + 3) * 0.15);
+    const levelCount = data.levels?.[b.id];
+    const wallTop = rec.lidarRoof ? ring.reduce((height, p) => Math.min(height, hAt(p)), Infinity) : rec.eave ?? rec.gable?.eave ?? b.t;
+    const floorH = Number.isInteger(levelCount) && levelCount > 0
+      ? THREE.MathUtils.clamp((wallTop - b.b) / levelCount, 2.7, 5.5)
+      : defaultFloorH;
+    const bay = (rec.kind === 1 ? 3.4 : 3.8) * (0.85 + hash(b.id * 23 + 7) * 0.4);
     let u0 = hash(b.id) * 8;
     const wallRing = rec.lidarRoof ? densifyRing(ring, 2) : ring;
     for (let i = 0; i < wallRing.length; i++) {
@@ -627,7 +645,9 @@ export function buildWorld(scene, data, opts) {
         const slope = Math.atan2(Math.hypot(normal.x, normal.z), Math.abs(normal.y)) * 180 / Math.PI;
         if (slope > 20) rcol.set(lidarSlate);
         else rcol.set(lidarFlat);
-        tri(a, c, d, [0, 1, 0], rcol);
+        normal.normalize();
+        if (normal.y < 0) normal.negate();
+        tri(a, c, d, [normal.x, normal.y, normal.z], rcol);
       }
     } else if (rec.roof && roofInset) {
       for (let i = 0; i < ring.length; i++) {
