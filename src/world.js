@@ -692,11 +692,11 @@ export function buildWorld(scene, data, opts) {
     rec.hAt = hAt;
     const h = hash(b.id % 100000);
     let pal = PAL.stone, st = 0;
-    if (rec.kind === 1) { pal = PAL.house; st = 3; }
-    else if (BRICK.has(name)) { pal = PAL.brick; st = 1; }
+    if (BRICK.has(name)) { pal = PAL.brick; st = 1; }
     else if (GOTHIC.has(name)) { pal = PAL.hist; st = 5; }
     else if (RIBBON.has(name)) { pal = PAL.ribbon; st = 6; }
     else if (CURTAIN.has(name)) { pal = PAL.modern; st = 2; }
+    else if (rec.kind === 1) { pal = PAL.house; st = 3; }
     else {
       if (central) {
         if (b.t - b.b > 30 && h > 0.6) pal = PAL.modern;
