@@ -6,7 +6,7 @@ import geo
 from PIL import Image, ImageDraw
 from scipy import ndimage
 from scipy.spatial import Delaunay, QhullError
-from shapely.geometry import Polygon, LineString, MultiPolygon, Point
+from shapely.geometry import Polygon, LineString, MultiPolygon, MultiPoint, Point
 from shapely.ops import split, unary_union, linemerge, polygonize
 
 RAW, OUT = "data_raw", "data"
@@ -97,7 +97,7 @@ def area_features():
 # ---------------- lidar rasters (1 m) ----------------
 W1, H1 = int(X1 - X0), int(Z1 - Z0)
 dsm = np.full((H1, W1), -1e9, np.float32)
-ROOF_STEP = 0.5
+ROOF_STEP = 1.0
 RW, RH = int(round((X1 - X0) / ROOF_STEP)), int(round((Z1 - Z0) / ROOF_STEP))
 roof_dsm = np.full((RH, RW), -1e9, np.float32)
 roof_class1_count = np.zeros((RH, RW), np.uint32)
@@ -180,7 +180,7 @@ inside = inner_bounds.buffer(-5)
 bmask = np.zeros((H1, W1), bool)
 buildings, names = [], []
 roof_candidates = []
-ROOF_START_RADIUS = 1100
+ROOF_START_RADIUS = 1400
 ROOF_MIN_RADIUS = 800
 roof_skip_names = {
     "McGraw Tower", "Uris Library", "Willard Straight Hall", "Sage Chapel", "Goldwin Smith Hall",
@@ -283,26 +283,61 @@ def roof_mask(poly, sl, buf=0.0):
     return np.asarray(image, dtype=bool)
 
 
-def roof_ring(poly, spacing=1.5):
+def geometry_polygons(geom):
+    if geom.geom_type == "Polygon":
+        return [geom]
+    if geom.geom_type == "MultiPolygon":
+        return list(geom.geoms)
+    if geom.geom_type == "GeometryCollection":
+        return [part for item in geom.geoms for part in geometry_polygons(item)]
+    return []
+
+
+def geometry_lines(geom):
+    if geom.geom_type == "LineString":
+        return [geom]
+    if geom.geom_type == "MultiLineString":
+        return list(geom.geoms)
+    if geom.geom_type == "GeometryCollection":
+        return [part for item in geom.geoms for part in geometry_lines(item)]
+    return []
+
+
+def densify_ring(poly, spacing):
     dense = []
-    coords = list(poly.exterior.coords)
-    for i in range(len(coords) - 1):
-        a, b = coords[i], coords[i + 1]
-        length = math.hypot(b[0] - a[0], b[1] - a[1])
-        n = max(1, int(math.ceil(length / spacing)))
-        for k in range(n):
-            t = k / n
-            dense.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+    for part in geometry_polygons(poly):
+        for ring in [part.exterior, *part.interiors]:
+            coords = list(ring.coords)
+            for i in range(len(coords) - 1):
+                a, b = coords[i], coords[i + 1]
+                length = math.hypot(b[0] - a[0], b[1] - a[1])
+                n = max(1, int(math.ceil(length / spacing)))
+                for k in range(n):
+                    t = k / n
+                    dense.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
     return dense
 
 
+def append_line_points(points, line, spacing):
+    for part in geometry_lines(line):
+        coords = list(part.coords)
+        for i in range(len(coords) - 1):
+            a, b = coords[i], coords[i + 1]
+            length = math.hypot(b[0] - a[0], b[1] - a[1])
+            n = max(1, int(math.ceil(length / spacing)))
+            for k in range(n + 1):
+                t = k / n
+                points.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+
+
 def build_lidar_roof(oid, poly, base):
-    sl = roof_slice(poly, 6)
+    sl = roof_slice(poly, 4)
     patch = roof_dsm[sl]
     footprint = roof_mask(poly, sl)
-    footprint_cells = int(footprint.sum())
-    if not footprint_cells:
-        return None, "empty-footprint"
+    eroded = roof_mask(poly, sl, -1.0)
+    denominator = int(eroded.sum())
+    if denominator == 0:
+        return None, "empty-eroded-footprint"
     multi_fraction = np.divide(
         roof_class1_multi_count[sl],
         roof_class1_count[sl],
@@ -310,111 +345,272 @@ def build_lidar_roof(oid, poly, base):
         where=roof_class1_count[sl] > 0,
     )
     vegetation = roof_vegetation[sl] | (multi_fraction > 0.25)
-    known = (patch > -1e8) & footprint & ~vegetation
-    coverage = float(known.sum()) / footprint_cells
-    if coverage < 0.60:
+    valid = (patch > -1e8) & footprint & ~vegetation
+    coverage = float((valid & eroded).sum()) / denominator
+    if coverage < 0.50:
         return None, "coverage"
-    distance, indices = ndimage.distance_transform_edt(~known, sampling=ROOF_STEP, return_indices=True)
+    measured = valid & eroded
+    if not measured.any():
+        return None, "no-valid-cells"
+    distance, indices = ndimage.distance_transform_edt(~valid, sampling=ROOF_STEP, return_indices=True)
     nearest = patch[tuple(indices)]
-    median = float(np.median(patch[known]))
+    median = float(np.median(patch[valid]))
     filled = np.where(distance <= 3.0, nearest, median)
     filled[~footprint] = median
     cleaned = ndimage.grey_opening(filled, size=3, mode="nearest")
     cleaned = ndimage.median_filter(cleaned, size=3, mode="nearest")
-    low = base + 2.5
-    p97 = max(low, float(np.percentile(cleaned[footprint], 97)))
-    cleaned = np.clip(cleaned, low, p97)
-    adjacent_pairs = 0
-    steep_pairs = 0
-    for axis in (0, 1):
-        left = [slice(None)] * 2
-        right = [slice(None)] * 2
-        left[axis] = slice(None, -1)
-        right[axis] = slice(1, None)
-        left, right = tuple(left), tuple(right)
-        pair_mask = footprint[left] & footprint[right]
-        adjacent_pairs += int(pair_mask.sum())
-        steep_pairs += int(np.sum(pair_mask & (np.abs(cleaned[left] - cleaned[right]) > 3.0)))
-    steep_fraction = steep_pairs / max(1, adjacent_pairs)
-    if steep_fraction > 0.15:
-        return None, "steep"
-    inside = roof_mask(poly, sl, -0.6)
-    inset = roof_mask(poly, sl, -1.5)
-    edge_band = footprint & ~inset
+    low, high = base + 2.5, base + 75.0
+    cleaned = np.clip(cleaned, low, high)
+    roof_cells = measured & (cleaned > low)
+    if int(roof_cells.sum()) < 6:
+        return None, "no-roof-cells"
+    rows, cols = np.nonzero(roof_cells)
     r0, c0 = sl[0].start, sl[1].start
-    vertices, points = [], {}
+    xs = X0 + (c0 + cols + 0.5) * ROOF_STEP
+    zs = Z0 + (r0 + rows + 0.5) * ROOF_STEP
+    heights = cleaned[roof_cells].astype(np.float64)
+    eave = float(np.percentile(heights, 15))
+    top = float(np.percentile(heights, 97))
+    if top < eave:
+        return None, "invalid-height-range"
+    fit_heights = np.clip(heights, eave, top)
+    flat_height = float(np.median(fit_heights))
+    flat_rms = float(np.sqrt(np.mean((flat_height - fit_heights) ** 2)))
 
-    def add_vertex(x, z, y):
+    rectangle = poly.minimum_rotated_rectangle
+    corners = list(rectangle.exterior.coords)[:4]
+    edge0 = np.subtract(corners[1], corners[0])
+    edge1 = np.subtract(corners[2], corners[1])
+    length0, length1 = float(np.hypot(*edge0)), float(np.hypot(*edge1))
+    if min(length0, length1) < 0.1:
+        return None, "invalid-oriented-rectangle"
+    long_edge = edge0 if length0 >= length1 else edge1
+    axis_u = long_edge / np.hypot(*long_edge)
+    axis_v = np.array([-axis_u[1], axis_u[0]])
+    center = np.array([rectangle.centroid.x, rectangle.centroid.y])
+    half_a, half_b = max(length0, length1) / 2, min(length0, length1) / 2
+    delta_x, delta_z = xs - center[0], zs - center[1]
+    coord_u = delta_x * axis_u[0] + delta_z * axis_u[1]
+    coord_v = delta_x * axis_v[0] + delta_z * axis_v[1]
+
+    def pitched_fit(model_type, distance_from_ridge, offset=None):
+        denom = float(np.dot(distance_from_ridge, distance_from_ridge))
+        if denom < 1e-8:
+            return None
+        slope = float(np.dot(distance_from_ridge, top - fit_heights) / denom)
+        pitch = math.degrees(math.atan(slope))
+        if pitch < 15.0 or pitch > 60.0:
+            return None
+        predicted = np.clip(top - slope * distance_from_ridge, eave, top)
+        rms = float(np.sqrt(np.mean((predicted - fit_heights) ** 2)))
+        return {"type": model_type, "slope": slope, "pitch": pitch, "offset": offset,
+                "rms": rms, "e": eave, "t": top, "flat_rms": flat_rms}
+
+    pitched_models = []
+    for v0 in np.arange(-half_b / 2, half_b / 2 + 0.251, 0.5):
+        candidate = pitched_fit("gable-long", np.abs(coord_v - v0), float(v0))
+        if candidate:
+            pitched_models.append(candidate)
+    for u0 in np.arange(-half_a / 2, half_a / 2 + 0.251, 0.5):
+        candidate = pitched_fit("gable-short", np.abs(coord_u - u0), float(u0))
+        if candidate:
+            pitched_models.append(candidate)
+    hip_distance = np.maximum(np.abs(coord_v), np.abs(coord_u) - (half_a - half_b))
+    candidate = pitched_fit("hip", hip_distance)
+    if candidate:
+        pitched_models.append(candidate)
+
+    if top - eave < 1.5:
+        selected_model = {"type": "flat", "slope": 0.0, "pitch": 0.0, "offset": None,
+                          "height": flat_height, "rms": flat_rms, "flat_rms": flat_rms,
+                          "e": eave, "t": top}
+    elif pitched_models:
+        best = min(pitched_models, key=lambda model: model["rms"])
+        if best["rms"] < 1.0 and best["rms"] < 0.7 * flat_rms:
+            selected_model = best
+        else:
+            selected_model = {"type": "flat", "slope": 0.0, "pitch": 0.0, "offset": None,
+                              "height": flat_height, "rms": flat_rms, "flat_rms": flat_rms,
+                              "e": eave, "t": top}
+    else:
+        selected_model = {"type": "flat", "slope": 0.0, "pitch": 0.0, "offset": None,
+                          "height": flat_height, "rms": flat_rms, "flat_rms": flat_rms,
+                          "e": eave, "t": top}
+
+    def model_height(x, z):
+        delta = np.asarray([x - center[0], z - center[1]])
+        u = float(np.dot(delta, axis_u))
+        v = float(np.dot(delta, axis_v))
+        model_type = selected_model["type"]
+        if model_type == "flat":
+            height = selected_model["height"]
+        elif model_type == "gable-long":
+            height = top - selected_model["slope"] * abs(v - selected_model["offset"])
+        elif model_type == "gable-short":
+            height = top - selected_model["slope"] * abs(u - selected_model["offset"])
+        else:
+            distance = max(abs(v), abs(u) - (half_a - half_b))
+            height = top - selected_model["slope"] * distance
+        return float(np.clip(height, eave, top))
+
+    roof_model_grid = np.asarray([model_height(x, z) for x, z in zip(xs, zs)])
+    structure_mask = np.zeros_like(roof_cells)
+    structure_mask[rows, cols] = cleaned[roof_cells] > roof_model_grid + 2.5
+    labels, component_count = ndimage.label(structure_mask, structure=np.ones((3, 3), np.uint8))
+    component_sizes = np.bincount(labels.ravel())
+    components = []
+    for label_id, component_slice in enumerate(ndimage.find_objects(labels), 1):
+        if component_slice is None:
+            continue
+        cell_count = int(component_sizes[label_id])
+        if cell_count * ROOF_STEP * ROOF_STEP < 15.0:
+            continue
+        component_cells = labels[component_slice] == label_id
+        local_rows, local_cols = np.nonzero(component_cells)
+        global_rows = local_rows + component_slice[0].start + r0
+        global_cols = local_cols + component_slice[1].start + c0
+        component_x = X0 + (global_cols + 0.5) * ROOF_STEP
+        component_z = Z0 + (global_rows + 0.5) * ROOF_STEP
+        rect = MultiPoint(list(zip(component_x, component_z))).minimum_rotated_rectangle
+        clip = rect.intersection(poly)
+        if clip.is_empty or not geometry_polygons(clip):
+            continue
+        values = cleaned[component_slice][component_cells]
+        components.append({"geometry": clip, "top": float(np.percentile(values, 90)),
+                           "cells": cell_count})
+    components.sort(key=lambda component: component["cells"], reverse=True)
+    structures = components[:6]
+
+    vertices, triangles, point_indices = [], [], {}
+
+    def add_model_vertex(x, z):
         key = (round(x, 4), round(z, 4))
-        if key not in points:
-            points[key] = len(vertices)
-            vertices.append((x, float(np.clip(y, low, p97)), z))
-        return points[key]
+        if key not in point_indices:
+            point_indices[key] = len(vertices)
+            vertices.append((x, model_height(x, z), z))
+        return point_indices[key]
 
-    def ring_height(x, z):
-        ci = int((x - X0) / ROOF_STEP) - c0
-        ri = int((z - Z0) / ROOF_STEP) - r0
-        vals = []
-        for rr in range(max(0, ri - 3), min(cleaned.shape[0], ri + 4)):
-            for cc in range(max(0, ci - 3), min(cleaned.shape[1], ci + 4)):
-                if not edge_band[rr, cc]:
-                    continue
-                px = X0 + (c0 + cc + 0.5) * ROOF_STEP
-                pz = Z0 + (r0 + rr + 0.5) * ROOF_STEP
-                if math.hypot(px - x, pz - z) <= 1.5:
-                    vals.append(float(cleaned[rr, cc]))
-        if vals:
-            return float(np.median(vals))
-        if 0 <= ri < cleaned.shape[0] and 0 <= ci < cleaned.shape[1]:
-            return float(cleaned[ri, ci])
-        return median
+    points = [*densify_ring(poly, 1.5)]
+    if selected_model["type"] == "gable-long":
+        v0 = selected_model["offset"]
+        endpoints = [
+            (center[0] - half_a * axis_u[0] + v0 * axis_v[0],
+             center[1] - half_a * axis_u[1] + v0 * axis_v[1]),
+            (center[0] + half_a * axis_u[0] + v0 * axis_v[0],
+             center[1] + half_a * axis_u[1] + v0 * axis_v[1]),
+        ]
+        append_line_points(points, LineString(endpoints).intersection(poly), 0.5)
+    elif selected_model["type"] == "gable-short":
+        u0 = selected_model["offset"]
+        endpoints = [
+            (center[0] + u0 * axis_u[0] - half_b * axis_v[0],
+             center[1] + u0 * axis_u[1] - half_b * axis_v[1]),
+            (center[0] + u0 * axis_u[0] + half_b * axis_v[0],
+             center[1] + u0 * axis_u[1] + half_b * axis_v[1]),
+        ]
+        append_line_points(points, LineString(endpoints).intersection(poly), 0.5)
+    elif selected_model["type"] == "hip":
+        ridge_half = half_a - half_b
+        ridge_ends = []
+        for u0 in (-ridge_half, ridge_half):
+            ridge_ends.append((center[0] + u0 * axis_u[0], center[1] + u0 * axis_u[1]))
+        append_line_points(points, LineString(ridge_ends).intersection(poly), 0.5)
+        for end, sign_u in zip(ridge_ends, (-1, 1)):
+            for sign_v in (-1, 1):
+                corner = (center[0] + sign_u * half_a * axis_u[0] + sign_v * half_b * axis_v[0],
+                          center[1] + sign_u * half_a * axis_u[1] + sign_v * half_b * axis_v[1])
+                append_line_points(points, LineString([end, corner]).intersection(poly), 0.5)
 
-    for x, z in roof_ring(poly):
-        add_vertex(x, z, ring_height(x, z))
-
-    first_r = r0 + (-r0 % 3)
-    first_c = c0 + (-c0 % 3)
-    plane_offsets = np.array([(x * 1.5, z * 1.5, 1.0) for z in (-1, 0, 1) for x in (-1, 0, 1)], dtype=np.float64)
-    for rr in range(first_r, sl[0].stop, 3):
-        lr = rr - r0
-        for cc in range(first_c, sl[1].stop, 3):
-            lc = cc - c0
-            if not inside[lr, lc]:
-                continue
-            x = X0 + (cc + 0.5) * ROOF_STEP
-            z = Z0 + (rr + 0.5) * ROOF_STEP
-            y = float(cleaned[lr, lc])
-            if lr >= 3 and lc >= 3 and lr + 3 < cleaned.shape[0] and lc + 3 < cleaned.shape[1]:
-                rows = [lr + d * 3 for d in (-1, 0, 1)]
-                cols = [lc + d * 3 for d in (-1, 0, 1)]
-                neighbourhood = cleaned[np.ix_(rows, cols)].reshape(-1)
-                usable = footprint[np.ix_(rows, cols)].all()
-                if usable:
-                    center = float(neighbourhood.mean())
-                    sx = float(np.dot(plane_offsets[:, 0], neighbourhood - center) / 13.5)
-                    sz = float(np.dot(plane_offsets[:, 1], neighbourhood - center) / 13.5)
-                    residual = np.max(np.abs(plane_offsets[:, 0] * sx + plane_offsets[:, 1] * sz + center - neighbourhood))
-                    if residual < 0.25 and ((rr // 3 + cc // 3) % 4):
-                        continue
-            add_vertex(x, z, y)
-
-    coords = np.asarray([(v[0], v[2]) for v in vertices], dtype=np.float64)
+    min_x, min_z, max_x, max_z = poly.bounds
+    grid_spacing = 3.0 if selected_model["type"] == "flat" else 1.5
+    gx0 = math.floor(min_x / grid_spacing) * grid_spacing + grid_spacing / 2
+    gz0 = math.floor(min_z / grid_spacing) * grid_spacing + grid_spacing / 2
+    gx = np.arange(gx0, max_x, grid_spacing)
+    gz = np.arange(gz0, max_z, grid_spacing)
+    for z in gz:
+        for x in gx:
+            if poly.contains(Point(float(x), float(z))):
+                points.append((float(x), float(z)))
+    for x, z in points:
+        add_model_vertex(x, z)
+    coords = np.asarray([(vertex[0], vertex[2]) for vertex in vertices[:len(point_indices)]], dtype=np.float64)
     if len(coords) < 3:
-        return None, "too-few-vertices"
+        return None, "too-few-mesh-points"
     try:
-        simplices = Delaunay(coords).simplices
+        roof_simplices = Delaunay(coords).simplices
     except QhullError:
         return None, "triangulation"
-    triangles = []
-    for tri in simplices:
-        a, b, c = coords[tri]
-        center = Point((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3)
-        if poly.contains(center):
+    for tri in roof_simplices:
+        center_point = Point(float(coords[tri, 0].mean()), float(coords[tri, 1].mean()))
+        if poly.contains(center_point):
             triangles.append(tuple(int(i) for i in tri))
     if not triangles:
         return None, "no-interior-triangles"
-    return {"id": oid, "vertices": vertices, "triangles": triangles, "coverage": coverage,
-            "p97": p97, "steep_fraction": steep_fraction}, None
+
+    for structure in structures:
+        for part in geometry_polygons(structure["geometry"]):
+            surface_points = []
+            surface_keys = set()
+            for ring in [part.exterior, *part.interiors]:
+                for x, z in ring.coords[:-1]:
+                    key = (round(x, 4), round(z, 4))
+                    if key not in surface_keys:
+                        surface_keys.add(key)
+                        surface_points.append((float(x), float(z)))
+            bx0, bz0, bx1, bz1 = part.bounds
+            for z in np.arange(math.floor(bz0 / 1.5) * 1.5 + 0.75, bz1, 1.5):
+                for x in np.arange(math.floor(bx0 / 1.5) * 1.5 + 0.75, bx1, 1.5):
+                    if part.contains(Point(float(x), float(z))):
+                        key = (round(float(x), 4), round(float(z), 4))
+                        if key not in surface_keys:
+                            surface_keys.add(key)
+                            surface_points.append((float(x), float(z)))
+            if len(surface_points) < 3:
+                continue
+            surface_coords = np.asarray(surface_points, dtype=np.float64)
+            try:
+                surface_simplices = Delaunay(surface_coords).simplices
+            except QhullError:
+                continue
+            surface_index = {(round(x, 4), round(z, 4)): i for i, (x, z) in enumerate(surface_points)}
+            top_indices, bottom_indices = [], []
+            for x, z in surface_points:
+                top_indices.append(len(vertices))
+                vertices.append((x, structure["top"], z))
+                bottom_indices.append(len(vertices))
+                vertices.append((x, model_height(x, z), z))
+            for tri in surface_simplices:
+                centroid = Point(float(surface_coords[tri, 0].mean()), float(surface_coords[tri, 1].mean()))
+                if not part.contains(centroid):
+                    continue
+                triangles.append(tuple(int(top_indices[i]) for i in tri))
+                triangles.append((int(bottom_indices[tri[0]]), int(bottom_indices[tri[2]]), int(bottom_indices[tri[1]])))
+            for ring in [part.exterior, *part.interiors]:
+                ring_coords = list(ring.coords)
+                winding = 1 if ring.is_ccw else -1
+                for i in range(len(ring_coords) - 1):
+                    a, b = ring_coords[i], ring_coords[i + 1]
+                    key_a, key_b = (round(a[0], 4), round(a[1], 4)), (round(b[0], 4), round(b[1], 4))
+                    ia, ib = surface_index[key_a], surface_index[key_b]
+                    ta, tb = top_indices[ia], top_indices[ib]
+                    ba, bb = bottom_indices[ia], bottom_indices[ib]
+                    if winding > 0:
+                        triangles.extend(((ta, tb, bb), (ta, bb, ba)))
+                    else:
+                        triangles.extend(((tb, ta, ba), (tb, ba, bb)))
+
+    return {
+        "id": oid,
+        "vertices": vertices,
+        "triangles": triangles,
+        "coverage": coverage,
+        "model_type": selected_model["type"],
+        "e": eave,
+        "t": top,
+        "pitch": selected_model["pitch"],
+        "rms": selected_model["rms"],
+        "structures": len(structures),
+    }, None
 
 
 roof_records = []
@@ -426,23 +622,24 @@ for oid, poly, base, name, distance_from_origin in roof_candidates:
         roof_records.append(record)
     elif rejection:
         roof_rejections[oid] = rejection
-print("LiDAR roof coverage candidates", len(roof_candidates), "selected", len(roof_records))
+print("LiDAR parametric roof candidates", len(roof_candidates), "fitted", len(roof_records))
 
+all_roof_records = roof_records
 selected_radius = ROOF_START_RADIUS
 for radius in range(ROOF_START_RADIUS, ROOF_MIN_RADIUS - 1, -100):
-    selected = [r for r in roof_records if r["distance"] <= radius]
-    triangles = sum(len(r["triangles"]) for r in selected)
-    size = 4 + sum(12 + len(r["vertices"]) * 12 + len(r["triangles"]) * 12 for r in selected)
+    selected = [record for record in all_roof_records if record["distance"] <= radius]
+    triangle_count = sum(len(record["triangles"]) for record in selected)
+    size = 4 + sum(12 + len(record["vertices"]) * 12 + len(record["triangles"]) * 12 for record in selected)
     selected_radius = radius
-    if (size <= 6_000_000 and triangles <= 450_000) or radius == ROOF_MIN_RADIUS:
+    if (size <= 6_000_000 and triangle_count <= 450_000) or radius == ROOF_MIN_RADIUS:
         roof_records = selected
         break
-roof_triangle_count = sum(len(r["triangles"]) for r in roof_records)
-roof_vertex_count = sum(len(r["vertices"]) for r in roof_records)
-roof_rejected_step4 = sum(
-    1 for oid, _, _, _, distance in roof_candidates
-    if distance <= selected_radius and roof_rejections.get(oid) in ("coverage", "steep")
-)
+roof_triangle_count = sum(len(record["triangles"]) for record in roof_records)
+roof_vertex_count = sum(len(record["vertices"]) for record in roof_records)
+budget_dropped = len(all_roof_records) - len(roof_records)
+roof_model_counts = {name: sum(record["model_type"] == name for record in roof_records)
+                     for name in ("flat", "gable-long", "gable-short", "hip")}
+roof_structure_count = sum(record["structures"] for record in roof_records)
 with open(f"{OUT}/roofs.bin", "wb") as f:
     f.write(struct.pack("<I", len(roof_records)))
     for record in roof_records:
@@ -452,32 +649,26 @@ with open(f"{OUT}/roofs.bin", "wb") as f:
         f.write(vertices.tobytes())
         f.write(indices.tobytes())
 roof_size = os.path.getsize(f"{OUT}/roofs.bin")
-print("LiDAR roof radius", selected_radius, "step-4 rejected", roof_rejected_step4)
-print("LiDAR roofs", len(roof_records), "vertices", roof_vertex_count, "triangles", roof_triangle_count, "bytes", roof_size,
-      "coverage", round(min((r["coverage"] for r in roof_records), default=0), 3),
-      "max", round(max((r["coverage"] for r in roof_records), default=0), 3))
-print("LiDAR roof rejection reasons", {reason: sum(value == reason for value in roof_rejections.values())
-                                      for reason in ("coverage", "steep", "triangulation")})
-building_by_id = {b["id"]: b for b in buildings}
-for report_name in ("Mann Library", "Olin Library", "Rand Hall", "Kimball Hall", "Ives Hall"):
-    record = next((r for r in roof_records if r["name"] == report_name), None)
+print("LiDAR roof radius", selected_radius, "budget-dropped", budget_dropped)
+print("LiDAR roofs", len(roof_records), "vertices", roof_vertex_count, "triangles", roof_triangle_count,
+      "bytes", roof_size, "structures", roof_structure_count)
+print("LiDAR roof model counts", roof_model_counts)
+rejection_reasons = ("empty-eroded-footprint", "coverage", "no-valid-cells", "no-roof-cells",
+                     "invalid-height-range", "invalid-oriented-rectangle", "too-few-mesh-points",
+                     "triangulation", "no-interior-triangles")
+print("LiDAR roof rejection counts", {reason: sum(value == reason for value in roof_rejections.values())
+                                     for reason in rejection_reasons})
+for report_name in ("Mann Library", "Olin Library", "Stimson Hall", "Rockefeller Hall", "Day Hall",
+                    "Statler Hall", "Balch Hall", "Kimball Hall", "Rand Hall", "Ives Hall"):
+    record = next((item for item in roof_records if item["name"] == report_name), None)
     if record is None:
-        print("LiDAR roof stats", report_name, "not selected")
+        candidate = next((item for item in roof_candidates if item[3] == report_name), None)
+        rejection = roof_rejections.get(candidate[0], "outside selected budget radius") if candidate else "not eligible"
+        print("LiDAR roof fit", report_name, "not selected", rejection)
         continue
-    vertices = np.asarray(record["vertices"], dtype=np.float32)
-    triangles = np.asarray(record["triangles"], dtype=np.uint32)
-    faces = vertices[triangles]
-    e1 = faces[:, 1] - faces[:, 0]
-    e2 = faces[:, 2] - faces[:, 0]
-    normals = np.cross(e1, e2)
-    slopes = np.degrees(np.arctan2(np.hypot(normals[:, 0], normals[:, 2]), np.abs(normals[:, 1])))
-    steep_faces = faces[slopes > 20]
-    max_steep_y = float(steep_faces[:, :, 1].max()) if len(steep_faces) else None
-    b = building_by_id[record["id"]]
-    print("LiDAR roof stats", report_name, "p97", record["p97"],
-          "vertices_above_p97_plus_0.5_pct", float(np.mean(vertices[:, 1] > record["p97"] + 0.5) * 100),
-          "max_steep_face_y", max_steep_y,
-          "max_steep_face_above_base", max_steep_y - b["b"] if max_steep_y is not None else None)
+    print("LiDAR roof fit", report_name, "type", record["model_type"], "e", round(record["e"], 3),
+          "t", round(record["t"], 3), "pitch", round(record["pitch"], 3), "rms", round(record["rms"], 3),
+          "structures", record["structures"])
 
 # ---------------- water ----------------
 water = []
