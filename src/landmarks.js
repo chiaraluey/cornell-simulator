@@ -698,6 +698,7 @@ export function makeLandmarks(scene, W) {
       const pavilionZ = depth / 2 - pavilionDepth / 2;
       const pavilionHeight = wallHeight + 1.2, frontZ = depth / 2;
       box(group, pavilionWidth, pavilionHeight, pavilionDepth, stone, 0, pavilionHeight / 2, pavilionZ);
+      addUnit(rec, size, 0, pavilionZ, pavilionWidth / 2, pavilionDepth / 2, pavilionHeight, 0);
       for (const x of [-pavilionWidth * 0.43, pavilionWidth * 0.43]) {
         box(group, 0.62, pavilionHeight, 0.52, stoneFrame, x, pavilionHeight / 2, frontZ - 0.28);
       }
