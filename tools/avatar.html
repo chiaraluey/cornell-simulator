@@ -1,0 +1,32 @@
+<!doctype html><script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/addons/":"../vendor/addons/"}}</script>
+<body style="margin:0"><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SU from 'three/addons/utils/SkeletonUtils.js';
+import { matchRest } from '../src/restpose.js';
+const Q = new URLSearchParams(location.search), names = (Q.get('m') || 't1').split(',');
+const L = new GLTFLoader(), ld = u => L.loadAsync(u);
+const [anims, ...gs] = await Promise.all([fetch('../data/people/anims.json').then(r => r.json()), ...names.map(n => ld(`../data/people/${n}.glb`))]);
+const skin = g => { let s; g.scene.traverse(o => { if (o.isSkinnedMesh && !s) s = o; }); return s; };
+const clipName = Q.get('c') || 'Walk';
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(1200, 700); r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace; document.body.appendChild(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color('#9fb3c2');
+s.add(new THREE.HemisphereLight('#eef4ff', '#6b6152', 1.6)); const dl = new THREE.DirectionalLight('#fff4e6', 2.6); dl.position.set(2, 4, 3); s.add(dl);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: '#7d8a5a' })); ground.rotation.x = -Math.PI / 2; s.add(ground);
+const zoom = +(Q.get('z') || 1), cam = new THREE.PerspectiveCamera(30 / zoom, 1200 / 700, 0.1, 50);
+cam.position.set(0, 1.45, 7.5); cam.lookAt(0, Q.get('z') ? 1.5 : 0.95, 0);
+const info = [], hide = (Q.get('hide') || '').split(',').filter(Boolean);
+gs.forEach((g, i) => {
+  const o = g.scene, n = gs.length, x = (i - (n - 1) / 2) * 1.1;
+  o.position.x = x; o.rotation.y = +(Q.get('ry') || 0); s.add(o);
+  let tris = 0; o.traverse(m => { if (m.isMesh) { tris += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3; if (hide.some(h => m.name.includes(h))) m.visible = false; if (m.material.transparent || m.material.alphaTest) m.material.side = THREE.DoubleSide; } });
+  const ms = []; o.traverse(m => m.isMesh && ms.push(m.name)); info.push({ ms, name: names[i], tris, bones: skin(g).skeleton.bones.length, first: skin(g).skeleton.bones.slice(0, 3).map(b => b.name) });
+  if (!Q.get('norest')) matchRest(o, anims.rest);
+  if (clipName !== 'none') {
+    const k = THREE.AnimationClip.parse(anims[names[i]].find(c => c.name === clipName));
+    const m = new THREE.AnimationMixer(o); m.clipAction(k).play(); m.update(+(Q.get('t') || 0.37));
+  }
+});
+window.info = info;
+r.render(s, cam); window.done = 1;
+</script>

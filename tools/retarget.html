@@ -1,0 +1,19 @@
+<!doctype html><script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/addons/":"../vendor/addons/"}}</script>
+<body style="margin:0"><script type="module">
+// Builds data/people/anims.json: the three.js Soldier walk and run, retargeted onto the MakeHuman students.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { restDirs, matchRest, retarget, idleClip } from '../src/restpose.js';
+const L = new GLTFLoader();
+const GEN = (new URLSearchParams(location.search).get('gen') || 't1,f1,m2,f2').split(',');
+const [sol, ...gen] = await Promise.all(['Soldier', ...GEN].map(n => L.loadAsync(`../data/people/${n}.glb`)));
+// Soldier faces -Z; the students face +Z.
+sol.scene.rotation.y = Math.PI; sol.scene.updateMatrixWorld(true);
+const rest = restDirs(sol.scene), out = { rest };
+const clips = sol.animations.filter(c => c.name === 'Walk' || c.name === 'Run');
+GEN.forEach((n, i) => {
+  matchRest(gen[i].scene, rest);
+  out[n] = [idleClip(gen[i].scene), ...clips.map(c => retarget(gen[i].scene, sol.scene, c))].map(c => THREE.AnimationClip.toJSON(c));
+});
+window.clipsJSON = JSON.stringify(out); window.done = 1;
+</script>
