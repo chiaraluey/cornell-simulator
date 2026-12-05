@@ -248,7 +248,7 @@ const PAL = {
   hist: ['#908674', '#9a8f7c', '#a1947f', '#978a76', '#a99d86'],
   llenroc: ['#8f8676', '#988d7b', '#a09482', '#a89c88', '#948a7d', '#9c907f'],
   stone: ['#cbbfa6', '#c4b79d', '#d2c5aa', '#bdb096', '#c8b99e', '#d4c8ae', '#b7a98f'],
-  brick: ['#7a4636', '#6f4334', '#84503d'],
+  brick: ['#b27e63', '#ad7860', '#b98467'],
   modern: ['#c9c9c4', '#a7aaa8', '#d8d4cc', '#8d9396'],
   house: ['#d7c3ad', '#c9b6a4', '#c4c8c2', '#b9c6b4', '#d9c9ae', '#b8c4cd', '#d2bfa2', '#e2ddd1', '#c18e7c'],
 };
@@ -609,7 +609,7 @@ export function buildWorld(scene, data, opts) {
     else if (h > 0.8) pal = PAL.modern;
     const st = rec.kind === 1 ? 3 : pal === PAL.brick ? 1 : pal === PAL.modern || (!central && rec.kind === 3) ? 2 : 0, A = WA[st];
     col.set(pal[Math.floor(hash(b.id * 7 % 10007) * pal.length)]);
-    if (st !== 0) col.convertSRGBToLinear();
+    if (st !== 0 && st !== 1) col.convertSRGBToLinear();
     col.multiplyScalar(hist ? 1.2 : 1.12);
     const flatTop = !b.g && rec.kind !== 1 && !rec.roof;
     const h2 = hash(b.id * 3 % 9973);
