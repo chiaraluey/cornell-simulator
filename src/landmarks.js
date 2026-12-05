@@ -538,18 +538,20 @@ export function makeLandmarks(scene, W) {
     else if (kind === 'bailey') modelRoofTop = Math.max(modelRoofTop, wallHeight + 0.3 + Math.min(depth * 0.22, 8) * 0.48);
     else if (kind === 'morrill' || kind === 'mcgraw' || kind === 'white') modelRoofTop = Math.max(modelRoofTop, wallHeight + 4.2);
     rec.top = rec.base + modelRoofTop;
-    rec.wallTop = rec.base + wallHeight;
   };
-  const addUnit = (rec, size, x, z, sx, sz, y, y0, radius = null, standable = true) => {
+  const addUnit = (rec, size, x, z, sx, sz, y, y0, radius = null, standable = true, heightAt = null) => {
     const [wx, wz] = worldPoint(size, x, z);
     rec.units ||= [];
-    rec.units.push({ x: wx, z: wz, sx, sz, angle: size.angle, radius, standable, y: rec.base + y, y0: rec.base + y0 });
+    rec.units.push({
+      x: wx, z: wz, sx, sz, angle: size.angle, radius, standable,
+      y: rec.base + y, y0: rec.base + y0,
+      heightAt: heightAt ? (lx, lz) => rec.base + heightAt(lx, lz) : null,
+    });
   };
   const addChimney = (parent, rec, size, x, z, baseY, height, stone, stoneDark) => {
     box(parent, 0.9, height, 0.9, stone, x, baseY + height / 2, z);
     box(parent, 1.12, 0.16, 1.12, stoneDark, x, baseY + height - 0.08, z);
     addUnit(rec, size, x, z, 0.56, 0.56, baseY + height, baseY);
-    return (px, pz) => Math.abs(px - x) <= 0.56 && Math.abs(pz - z) <= 0.56 ? baseY + height : -Infinity;
   };
   const addCrenellatedTower = (parent, rec, size, x, z, width, wallTop, stone, stoneDark, baseY = 0, unitBase = baseY) => {
     box(parent, width, wallTop - baseY, width, stone, x, (wallTop + baseY) / 2, z);
@@ -569,15 +571,6 @@ export function makeLandmarks(scene, W) {
       addUnit(rec, size, x + width / 2, z + step, sz, sx, wallTop + 1.2, wallTop);
       addUnit(rec, size, x - width / 2, z + step, sz, sx, wallTop + 1.2, wallTop);
     }
-    return (px, pz) => {
-      if (Math.max(Math.abs(px - x), Math.abs(pz - z)) > width / 2 + 0.4) return -Infinity;
-      for (let i = 0; i < 5; i++) {
-        const step = -width / 2 + (i + 0.5) * width / 5;
-        if (Math.abs(px - (x + step)) < width / 16 && Math.abs(Math.abs(pz - z) - width / 2) < 0.4) return wallTop + 1.2;
-        if (Math.abs(pz - (z + step)) < width / 16 && Math.abs(Math.abs(px - x) - width / 2) < 0.4) return wallTop + 1.2;
-      }
-      return wallTop;
-    };
   };
   const gothicRange = (parent, rec, size, sourceRing, kind, length, depth, total, stone, stoneDark) => {
     const rectangularGable = kind === 'northBaker' || kind === 'southBaker';
@@ -614,7 +607,6 @@ export function makeLandmarks(scene, W) {
     const pitch = Math.tan(50 * Math.PI / 180);
     const roofSpecs = specs.map(wing => ({ ...wing, rise: Math.min(wing.depth / 2 * pitch, roofAllowance) }));
     const gothicFloors = Math.min(5, Math.max(3, Math.floor(eave / 4.2)));
-    rec.wallTop = rec.base + eave;
     if (followsFootprint) {
       polygonWalls(parent, localRing, eave, stone);
       polygonRows(parent, localRing, eave);
@@ -650,11 +642,10 @@ export function makeLandmarks(scene, W) {
       const secondWidth = width * 0.82, second = fitTowerPosition(localRing, -length * 0.38, 0, secondWidth / 2 + 0.5);
       towerSpecs.push({ x: first[0], z: first[1], width }, { x: second[0], z: second[1], width: secondWidth });
     }
-    const towerHeights = towerSpecs.map(tower => addCrenellatedTower(
+    for (const tower of towerSpecs) addCrenellatedTower(
       parent, rec, size, tower.x, tower.z, tower.width, total - 1.2, stone, stoneDark, 0, eave,
-    ));
+    );
     const chimneyCount = 2 + Math.floor(Math.abs(Math.sin(rec.id * 0.031) * 3));
-    const chimneyHeights = [];
     for (let i = 0; i < chimneyCount; i++) {
       const wing = roofSpecs[i % roofSpecs.length], side = i % 2 ? 1 : -1;
       const x = wing.axis === 'x' ? wing.x + (i % 3 - 1) * wing.length * 0.2 : wing.x + side * wing.depth * 0.29;
@@ -663,15 +654,13 @@ export function makeLandmarks(scene, W) {
       if (!Number.isFinite(base)) continue;
       const chimneyTop = Math.min(total, base + 2.5);
       if (chimneyTop - base < 1) continue;
-      chimneyHeights.push(addChimney(parent, rec, size, x, z, base, chimneyTop - base, stone, stoneDark));
+      addChimney(parent, rec, size, x, z, base, chimneyTop - base, stone, stoneDark);
     }
     rec.roofType = 'gable'; rec.roofFallback = false; rec.roofHoles = towerSpecs.length;
     return (x, z) => Math.max(
       eave,
       ...roofHeights.map(height => height(x, z)),
       ...crossHeights.map(height => height(x, z)),
-      ...towerHeights.map(height => height(x, z)),
-      ...chimneyHeights.map(height => height(x, z)),
     );
   };
   const buildNew = (rec, kind) => {
@@ -701,7 +690,6 @@ export function makeLandmarks(scene, W) {
       const inset = Math.max(2, Math.min(6, depth * 0.22)), roofRise = inset * 0.9;
       const drumHeight = 3.5, domeHeight = Math.min(3.8, total * 0.18), lanternHeight = 1.2;
       const wallHeight = total - roofRise - drumHeight - domeHeight - lanternHeight;
-      rec.wallTop = rec.base + wallHeight;
       polygonWalls(group, localRing, wallHeight, stone);
       polygonRows(group, localRing, wallHeight);
       const roof = polygonMansard(group, localRing, wallHeight, roofRise, inset, slateBoth);
@@ -736,8 +724,16 @@ export function makeLandmarks(scene, W) {
       const lanternRoof = new THREE.Mesh(new THREE.ConeGeometry(1.08, 0.38, 12), slateBoth);
       lanternRoof.position.set(rotundaX, domeTop + 0.82 + 0.19, rotundaZ); lanternRoof.castShadow = lanternRoof.receiveShadow = true; group.add(lanternRoof);
       addUnit(rec, size, rotundaX, rotundaZ, radius, radius, drumTop, drumBase, radius);
-      addUnit(rec, size, rotundaX, rotundaZ, 0.82, 0.82, domeTop + 0.82, domeTop, 0.82);
-      const dormers = [];
+      addUnit(rec, size, rotundaX, rotundaZ, radius, radius, domeTop, drumTop, radius, true, (x, z) => (
+        drumTop + domeHeight * Math.sqrt(Math.max(0, 1 - (x * x + z * z) / (radius * radius)))
+      ));
+      const lanternProfile = (x, z) => {
+        const radial = Math.hypot(x, z);
+        const cylinder = radial <= 1.1 ? domeTop + 0.82 * Math.max(0, Math.min(1, (1.1 - radial) / 0.28)) : -Infinity;
+        const cone = radial <= 1.08 ? domeTop + 0.82 + 0.38 * (1 - radial / 1.08) : -Infinity;
+        return Math.max(cylinder, cone);
+      };
+      addUnit(rec, size, rotundaX, rotundaZ, 1.1, 1.1, domeTop + lanternHeight, domeTop, 1.1, true, lanternProfile);
       const polygonArea = ringArea(localRing);
       for (let i = 0; i < localRing.length; i++) {
         const a = localRing[i], b = localRing[(i + 1) % localRing.length], dx = b[0] - a[0], dz = b[1] - a[1], edgeLength = Math.hypot(dx, dz);
@@ -751,27 +747,10 @@ export function makeLandmarks(scene, W) {
           box(group, 1.5, 1.15, 1.3, stone, x, base + 0.58, z);
           const dormerRoof = gableWing(group, { x, z, length: 1.7, depth: 1.45, axis: 'x' }, base + 1.05, 0.7, slateBoth, stone);
           archWindow(group, x, base + 0.08, z + Math.sign(nz || 1) * 0.68, 0.88, 0.95, faceTurn);
-          dormers.push({ x, z, base, roof: dormerRoof });
-          addUnit(rec, size, x, z, 0.82, 0.74, base + 1.05, base);
+          addUnit(rec, size, x, z, 0.85, 0.725, base + 1.75, base, null, true, (dx, dz) => dormerRoof(x + dx, z + dz));
         }
       }
-      heightAt = (x, z) => {
-        let h = roof.heightAt(x, z);
-        const radial = ((x - rotundaX) ** 2 + (z - rotundaZ) ** 2) / (radius * radius);
-        if (radial <= 1) {
-          h = Math.max(h, drumTop);
-          h = Math.max(h, drumTop + domeHeight * Math.sqrt(Math.max(0, 1 - radial)));
-        }
-        const lanternRadius = Math.hypot(x - rotundaX, z - rotundaZ);
-        if (lanternRadius <= 1.1) {
-          h = Math.max(h, domeTop + 0.82 * Math.max(0, Math.min(1, (1.1 - lanternRadius) / 0.28)));
-        }
-        if (lanternRadius <= 1.08) h = Math.max(h, domeTop + 0.82 + 0.38 * (1 - lanternRadius / 1.08));
-        for (const dormer of dormers) if (Math.abs(x - dormer.x) <= 0.85 && Math.abs(z - dormer.z) <= 0.73) {
-          h = Math.max(h, dormer.base + 1.15, dormer.roof(x, z));
-        }
-        return h;
-      };
+      heightAt = (x, z) => roof.heightAt(x, z);
     } else if (kind === 'barnes') {
       const inset = Math.max(2, Math.min(6, depth * 0.22)), rise = inset * 0.9;
       const eave = total * 0.58, radius = depth / 2, bodyLength = length - radius, bodyShift = radius / 2;
@@ -805,16 +784,15 @@ export function makeLandmarks(scene, W) {
         archWindow(group, tx + width / 2 + 0.1, y, tz, 1.45, 2.8, Math.PI / 2);
       }
       const towerRoof = squarePyramid(group, tx, tz, width, towerTop, 3, slateBoth);
-      addUnit(rec, size, tx, tz, width / 2 + 0.2, width / 2 + 0.2, towerTop, eave, null, false);
+      addUnit(rec, size, tx, tz, width / 2, width / 2, towerTop + 3, eave, null, true, (dx, dz) => towerRoof(tx + dx, tz + dz));
       rec.roofType = 'gable'; rec.roofFallback = false;
-      rec.wallTop = rec.base + eave;
       heightAt = (x, z) => {
         const bodyX = x - bodyShift;
         const main = bodyX >= -bodyLength / 2 && bodyX <= bodyLength / 2
           ? eave + rise * Math.max(0, 1 - Math.abs(z) / (depth / 2)) : -Infinity;
         const dx = x - apseX, radial = Math.hypot(dx, z);
         const apse = dx <= 0 && radial <= radius ? eave + apseRise * (1 - radial / radius) : -Infinity;
-        return Math.max(main, apse, towerRoof(x, z));
+        return Math.max(main, apse);
       };
     } else if (kind === 'lincoln') {
       const rise = Math.min(6.5, total * 0.34), bellHeight = 1.2, wallHeight = total - rise - bellHeight;
@@ -844,22 +822,19 @@ export function makeLandmarks(scene, W) {
         gableWing(group, crossWing, wallHeight, crossRise, slateBoth, terracottaGable);
         archWindow(group, x, wallHeight + 1.9, frontZ + 0.08, 1.0, 1.35);
       }
-      const dormers = [];
       const dormerZ = depth / 2 - 7;
       for (const x of [-length * 0.32, -length * 0.11, length * 0.11, length * 0.32]) {
         const base = wingHeight(wings[0], x, dormerZ - 2.1);
         box(group, 1.55, 1.1, 1.3, sandstone, x, base + 0.55, dormerZ - 2.1);
         const dormerRoof = gableWing(group, { x, z: dormerZ - 2.1, length: 1.75, depth: 1.45, axis: 'x' }, base + 1.0, 0.7, slateBoth, sandstone);
         archWindow(group, x, base + 0.05, dormerZ - 1.42, 0.9, 1.0);
-        dormers.push({ x, z: dormerZ - 2.1, base, roof: dormerRoof });
-        addUnit(rec, size, x, dormerZ - 2.1, 0.86, 0.74, base + 1.0, base);
+        addUnit(rec, size, x, dormerZ - 2.1, 0.875, 0.725, base + 1.7, base, null, true, (dx, dz) => dormerRoof(x + dx, dormerZ - 2.1 + dz));
       }
       const bellX = 0, bellZ = 4.5, bellBase = wingHeight(wings[1], bellX, bellZ), bellWidth = 2.6;
       box(group, bellWidth, 0.7, bellWidth, sandstone, bellX, bellBase + 0.35, bellZ);
       const bellRoof = squarePyramid(group, bellX, bellZ, bellWidth, bellBase + 0.7, 0.5, slateBoth);
-      addUnit(rec, size, bellX, bellZ, bellWidth / 2, bellWidth / 2, bellBase + 0.7, bellBase);
+      addUnit(rec, size, bellX, bellZ, bellWidth / 2, bellWidth / 2, bellBase + 1.2, bellBase, null, true, (dx, dz) => bellRoof(bellX + dx, bellZ + dz));
       rec.roofType = 'gable'; rec.roofFallback = false;
-      rec.wallTop = rec.base + wallHeight;
       heightAt = (x, z) => {
         let h = wallHeight;
         for (const wing of wings) h = Math.max(h, wingHeight(wing, x, z));
@@ -867,10 +842,7 @@ export function makeLandmarks(scene, W) {
           const across = Math.abs(x - cross);
           if (across <= 4.5 && Math.abs(z - (frontZ - 5)) <= 5) h = Math.max(h, wallHeight + crossRise * (1 - across / 4.5));
         }
-        for (const dormer of dormers) if (Math.abs(x - dormer.x) <= 0.88 && Math.abs(z - dormer.z) <= 0.74) {
-          h = Math.max(h, dormer.base + 1.1, dormer.roof(x, z));
-        }
-        return Math.max(h, bellRoof(x, z));
+        return h;
       };
     } else {
       heightAt = gothicRange(group, rec, size, sourceRing, kind, length, depth, total, stone, stoneDark);

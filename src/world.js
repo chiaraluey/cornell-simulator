@@ -437,7 +437,6 @@ export function buildWorld(scene, data, opts) {
       rec.gable = { cx, cz, nx, nz, hw, eave };
     }
     rec.hAt = hAt;
-    rec.wallTop = rec.roof ? roofEave : b.g ? b.g[5] : b.t;
     const h = hash(b.id % 100000);
     let pal = PAL.stone;
     if (rec.kind === 1) pal = PAL.house;
@@ -570,17 +569,25 @@ export function buildWorld(scene, data, opts) {
   const near = (x, z) => grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || [];
   const reindexBuilding = b => { const i = blds.indexOf(b); if (i >= 0) insertBuilding(i, b); };
   const inside = (ring, x, z) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
-  const unitContains = (u, x, z) => {
+  const unitLocal = (u, x, z) => {
     const angle = u.angle || 0, dx = x - u.x, dz = z - u.z;
     const lx = Math.cos(angle) * dx + Math.sin(angle) * dz;
     const lz = -Math.sin(angle) * dx + Math.cos(angle) * dz;
-    if (u.radius) return lx * lx + lz * lz < u.radius * u.radius;
+    return [lx, lz];
+  };
+  const unitContains = (u, x, z) => {
+    const [lx, lz] = unitLocal(u, x, z);
+    if (u.radius) return lx * lx + lz * lz <= u.radius * u.radius + 1e-6;
     return Math.abs(lx) < u.sx && Math.abs(lz) < u.sz;
+  };
+  const unitTopAt = (u, x, z) => {
+    const [lx, lz] = unitLocal(u, x, z);
+    return u.heightAt ? u.heightAt(lx, lz) : u.y;
   };
   const baseRoofAt = (b, x, z) => b.gable || b.roof ? (b.hAt ? b.hAt([x, z]) : b.top) : b.top;
   const roofAt = (b, x, z) => {
     let top = baseRoofAt(b, x, z);
-    if (b.units) for (const u of b.units) if (u.standable !== false && unitContains(u, x, z)) top = Math.max(top, u.y);
+    if (b.units) for (const u of b.units) if (u.standable !== false && unitContains(u, x, z)) top = Math.max(top, unitTopAt(u, x, z));
     return top;
   };
 
@@ -675,7 +682,10 @@ export function buildWorld(scene, data, opts) {
       if (x < b.minx || x > b.maxx || z < b.minz || z > b.maxz) continue;
       const top = baseRoofAt(b, x, z);
       if (yRef >= top - 1.3 && top > y && inside(b.ring, x, z)) y = top;
-      if (b.units) for (const u of b.units) if (u.standable !== false && unitContains(u, x, z) && yRef >= u.y - 1.3 && u.y > y) y = u.y;
+      if (b.units) for (const u of b.units) if (u.standable !== false && unitContains(u, x, z)) {
+        const unitTop = unitTopAt(u, x, z);
+        if (yRef >= unitTop - 1.3 && unitTop > y) y = unitTop;
+      }
     }
     for (const s of extraSurfaces) if (Math.hypot(x - s.x, z - s.z) < s.r && yRef >= s.y - 1.3 && s.y > y) y = s.y;
     return y;
@@ -685,10 +695,11 @@ export function buildWorld(scene, data, opts) {
       const b = blds[i];
       if (p.x < b.minx - r || p.x > b.maxx + r || p.z < b.minz - r || p.z > b.maxz + r) continue;
       if (b.units) for (const u of b.units) { // rooftop units are solid
-        if (yFeet >= u.y - 0.6 || yFeet < u.y0 - 1) continue;
         const angle = u.angle || 0, dx = p.x - u.x, dz = p.z - u.z;
         const lx = Math.cos(angle) * dx + Math.sin(angle) * dz;
         const lz = -Math.sin(angle) * dx + Math.cos(angle) * dz;
+        const unitTop = u.heightAt ? u.heightAt(lx, lz) : u.y;
+        if (yFeet >= unitTop - 0.6 || yFeet < u.y0 - 1) continue;
         let pushX = 0, pushZ = 0;
         if (u.radius) {
           const distance = Math.hypot(lx, lz), overlap = u.radius + r - distance;
@@ -704,7 +715,7 @@ export function buildWorld(scene, data, opts) {
           p.z += Math.sin(angle) * pushX + Math.cos(angle) * pushZ;
         }
       }
-      if (yFeet >= (b.wallTop ?? roofAt(b, p.x, p.z)) - 0.6 || yFeet < b.base - 3) continue;
+      if (yFeet >= baseRoofAt(b, p.x, p.z) - 0.6 || yFeet < b.base - 3) continue;
       const ins = inside(b.ring, p.x, p.z);
       let bd = 1e9, bx = 0, bz = 0;
       for (let k = 0, j = b.ring.length - 1; k < b.ring.length; j = k++) {
