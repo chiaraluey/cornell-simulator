@@ -913,7 +913,7 @@ export function buildWorld(scene, data, opts) {
       }
       const ins = buildingContains(b, p.x, p.z);
       const stepTop = yFeet + 0.6;
-      if (ins && prev && buildingContains(b, prev.x, prev.z) && baseRoofAt(b, prev.x, prev.z) <= stepTop && baseRoofAt(b, p.x, p.z) > stepTop) {
+      if (ins && prev && (buildingContains(b, prev.x, prev.z) ? baseRoofAt(b, prev.x, prev.z) <= stepTop : isRoofHole(b, prev.x, prev.z)) && baseRoofAt(b, p.x, p.z) > stepTop) {
         const blockedAt = (x, z) => buildingContains(b, x, z) && baseRoofAt(b, x, z) > stepTop;
         const nextX = p.x, nextZ = p.z;
         if (blockedAt(nextX, prev.z)) p.x = prev.x;
