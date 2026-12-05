@@ -651,7 +651,7 @@ function updateCamera(dt) {
   for (let t = 0.8; t < d; t += Math.max(0.6, d / 14)) {
     tmp.copy(cam.target).addScaledVector(camDir, t);
     const b = W.buildingAt(tmp.x, tmp.z);
-    if (b && tmp.y < (b.hAt ? b.hAt([tmp.x, tmp.z]) : b.top) && tmp.y > b.base - 2) { d = Math.max(0.8, t - 1.5); break; }
+    if (b && tmp.y < W.solidTopAt(b, tmp.x, tmp.z) && tmp.y > b.base - 2) { d = Math.max(0.8, t - 1.5); break; }
   }
   cam.cur = cam.cur === undefined ? d : (d < cam.cur ? d : cam.cur + (d - cam.cur) * (1 - Math.exp(-dt * 3)));
   camera.position.copy(cam.target).addScaledVector(camDir, cam.cur);
@@ -665,7 +665,7 @@ function updateCamera(dt) {
     camera.position.z = tmp.z + (finalCamPos.z - tmp.z) * e;
     camera.position.y = tmp.y + (finalCamPos.y - tmp.y) * ev;
     const b = W.buildingAt(camera.position.x, camera.position.z);
-    if (b) { const top = (b.hAt ? b.hAt([camera.position.x, camera.position.z]) : b.top) + 3; if (camera.position.y < top) camera.position.y = top; }
+    if (b) { const top = W.solidTopAt(b, camera.position.x, camera.position.z) + 3; if (camera.position.y < top) camera.position.y = top; }
     if (cam.intro <= 0) document.body.classList.remove('cine');
   }
   const gy = W.groundAt(camera.position.x, camera.position.z, camera.position.y) + 0.4; if (camera.position.y < gy) camera.position.y = gy;

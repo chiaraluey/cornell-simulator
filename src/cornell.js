@@ -186,7 +186,7 @@ export function makeCornell({ scene, W, PLACES, P, player, tower, audio, toast, 
         if (n) { b.m.visible = false; hooks.onNpcHit(n); continue; }
       } else if (Math.hypot(p.x - P.pos.x, p.z - P.pos.z) < 0.6 && p.y > P.pos.y && p.y < P.pos.y + 2) { b.m.visible = false; toast('Splat! You got hit'); continue; }
       if (TD && Math.hypot(p.x - TD.root.position.x, p.z - TD.root.position.z) < 0.8 && p.y - TD.root.position.y < 2.4) { b.m.visible = false; TD.wave = 1.2; toast('Direct hit on Touchdown!'); continue; }
-      const building = W.buildingAt(p.x, p.z), roof = building ? (building.hAt ? building.hAt([p.x, p.z]) : building.top) : -1e9;
+      const building = W.buildingAt(p.x, p.z), roof = building ? W.solidTopAt(building, p.x, p.z) : -1e9;
       if (p.y < W.groundAt(p.x, p.z, p.y + 0.5) || p.y < roof || b.t > 6) b.m.visible = false;
     }
   }

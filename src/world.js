@@ -590,6 +590,11 @@ export function buildWorld(scene, data, opts) {
     if (b.units) for (const u of b.units) if (u.standable !== false && unitContains(u, x, z)) top = Math.max(top, unitTopAt(u, x, z));
     return top;
   };
+  const solidTopAt = (b, x, z) => {
+    let top = baseRoofAt(b, x, z);
+    if (b.units) for (const u of b.units) if (unitContains(u, x, z)) top = Math.max(top, unitTopAt(u, x, z));
+    return top;
+  };
 
   // ------------ water ------------
   const waterMat = new THREE.MeshStandardMaterial({ color: '#3c5560', roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.92 });
@@ -746,7 +751,7 @@ export function buildWorld(scene, data, opts) {
   const buildingAt = (x, z) => { for (const i of near(x, z)) { const b = blds[i]; if (x >= b.minx && x <= b.maxx && z >= b.minz && z <= b.maxz && inside(b.ring, x, z)) return b; } return null; };
 
   const trees = buildTrees(scene, data.trees, terrain, opts, buildingAt);
-  return { terrain, outerG, blds, groundAt, collide, buildingAt, roofAt, near, reindexBuilding, walls, roofs, chimneys, roofStats, wallMat, terrMat, waterMat, lake, ponds, trees, extraSurfaces, bounds: world.inner, world, photos: landmarkPhotos };
+  return { terrain, outerG, blds, groundAt, collide, buildingAt, roofAt, solidTopAt, near, reindexBuilding, walls, roofs, chimneys, roofStats, wallMat, terrMat, waterMat, lake, ponds, trees, extraSurfaces, bounds: world.inner, world, photos: landmarkPhotos };
 }
 
 // Soft, lumpy crowns: clustered noisy puffs with outward normals and darker undersides.
