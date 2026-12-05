@@ -619,7 +619,7 @@ function stepPlayer(dt) {
   }
   if (P.mode !== 'fly') {
     if (P.onTower) tower.clamp(P.pos);
-    else W.collide(P.pos, P.mode === 'bike' ? 0.6 : 0.35, P.pos.y);
+    else W.collide(P.pos, P.mode === 'bike' ? 0.6 : 0.35, P.pos.y, prev);
     const g = P.onTower ? tower.floorY : W.groundAt(P.pos.x, P.pos.z, P.pos.y + 0.01);
     if (P.grounded && keys.has(' ') && !C.sledding) { P.vy = (P.mode === 'bike' ? 4.5 : 5.2) * (settings.giant ? 1.6 : 1); P.grounded = false; }
     P.vy -= (settings.moon ? 3.2 : 20) * dt; P.pos.y += P.vy * dt;

@@ -690,7 +690,7 @@ export function buildWorld(scene, data, opts) {
     for (const s of extraSurfaces) if (Math.hypot(x - s.x, z - s.z) < s.r && yRef >= s.y - 1.3 && s.y > y) y = s.y;
     return y;
   };
-  const collide = (p, r, yFeet) => {
+  const collide = (p, r, yFeet, prev = null) => {
     for (let iter = 0; iter < 2; iter++) for (const i of near(p.x, p.z)) {
       const b = blds[i];
       if (p.x < b.minx - r || p.x > b.maxx + r || p.z < b.minz - r || p.z > b.maxz + r) continue;
@@ -715,8 +715,20 @@ export function buildWorld(scene, data, opts) {
           p.z += Math.sin(angle) * pushX + Math.cos(angle) * pushZ;
         }
       }
-      if (yFeet >= baseRoofAt(b, p.x, p.z) - 0.6 || yFeet < b.base - 3) continue;
       const ins = inside(b.ring, p.x, p.z);
+      const stepTop = yFeet + 0.6;
+      if (ins && prev && inside(b.ring, prev.x, prev.z) && baseRoofAt(b, prev.x, prev.z) <= stepTop && baseRoofAt(b, p.x, p.z) > stepTop) {
+        const blockedAt = (x, z) => inside(b.ring, x, z) && baseRoofAt(b, x, z) > stepTop;
+        const nextX = p.x, nextZ = p.z;
+        if (blockedAt(nextX, prev.z)) p.x = prev.x;
+        if (blockedAt(prev.x, nextZ)) p.z = prev.z;
+        if (blockedAt(p.x, p.z)) {
+          p.x = prev.x;
+          if (blockedAt(p.x, p.z)) p.z = prev.z;
+        }
+        continue;
+      }
+      if (yFeet >= baseRoofAt(b, p.x, p.z) - 0.6 || yFeet < b.base - 3) continue;
       let bd = 1e9, bx = 0, bz = 0;
       for (let k = 0, j = b.ring.length - 1; k < b.ring.length; j = k++) {
         const a = b.ring[j], c = b.ring[k], dx = c[0] - a[0], dz = c[1] - a[1], L2 = dx * dx + dz * dz || 1;
