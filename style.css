@@ -454,5 +454,5 @@ input[type=range] { accent-color: var(--tick); }
   .modes button::before { display: none; }
   .toast { top: calc(116px + var(--st)); }
   .prompt { bottom: calc(134px + var(--sb)); }
-  .panel.side { top: calc(116px + var(--st)); max-height: calc(100vh - 132px - var(--st) - var(--sb)); overflow: auto; }
+  .panel.side, .panel.side#bucketPanel { top: calc(116px + var(--st)); max-height: calc(100vh - 132px - var(--st) - var(--sb)); overflow: auto; }
 }
