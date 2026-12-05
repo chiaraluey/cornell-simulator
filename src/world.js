@@ -329,8 +329,9 @@ const BRICK = new Set(['Warren Hall', 'Kennedy Hall', 'Roberts Hall', 'Mann Libr
   'Stocking Hall', 'Morrison Hall', 'Riley-Robb Hall']);
 const GOTHIC = new Set(['Balch Hall', 'Anabel Taylor Hall', 'Myron Taylor Hall', 'Sage Hall', 'McFaddin Hall', 'Sheldon Court']);
 const RIBBON = new Set(['Upson Hall', 'Phillips Hall', 'Hollister Hall', 'Carpenter Hall', 'Uris Hall', 'Olin Library', 'Clark Hall', 'Malott Hall',
-  'Snee Hall', 'Rhodes Hall', 'Frank H. T. Rhodes Hall', 'Corson Hall', 'Mudd Hall', 'Space Sciences Building', 'Biotechnology Building', 'Bard Hall']);
-const CURTAIN = new Set(['Duffield Hall', 'Weill Hall', 'Physical Sciences Building', 'Bill & Melinda Gates Hall', 'Gates Hall', 'Milstein Hall', 'Human Ecology Building']);
+  'Snee Hall', 'Rhodes Hall', 'Frank H. T. Rhodes Hall', 'Corson Hall', 'Mudd Hall', 'Space Sciences Building', 'Biotechnology Building', 'Bard Hall',
+  'Frank H T Rhodes Hall', 'Dale R Corson Hall', 'Seeley G Mudd Hall', 'Hollister Hall / DeFrees Laboratory']);
+const CURTAIN = new Set(['Duffield Hall', 'Weill Hall', 'Physical Sciences Building', 'Bill & Melinda Gates Hall', 'Gates Hall', 'Milstein Hall', 'Human Ecology Building', 'Bill and Melinda Gates Hall']);
 export const PALETTE = {
   limestone: '#cbbfa6',
   brick: '#9c4a36',
