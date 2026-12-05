@@ -100,6 +100,9 @@ dsm = np.full((H1, W1), -1e9, np.float32)
 ROOF_STEP = 0.5
 RW, RH = int(round((X1 - X0) / ROOF_STEP)), int(round((Z1 - Z0) / ROOF_STEP))
 roof_dsm = np.full((RH, RW), -1e9, np.float32)
+roof_class1_count = np.zeros((RH, RW), np.uint32)
+roof_class1_multi_count = np.zeros((RH, RW), np.uint32)
+roof_vegetation = np.zeros((RH, RW), bool)
 vegret = np.zeros((H1, W1), np.uint16)
 R = 6378137
 gsum = np.zeros((R4, C4)); gcnt = np.zeros((R4, C4))
@@ -113,7 +116,14 @@ for f in glob.glob(f"{RAW}/lidar/*.npz"):
     ok = m & (ci >= 0) & (ci < W1) & (ri >= 0) & (ri < H1)
     np.maximum.at(dsm, (ri[ok], ci[ok]), d["z"][ok])
     rci = ((x - X0) / ROOF_STEP).astype(int); rri = ((z - Z0) / ROOF_STEP).astype(int)
-    roof_ok = (d["c"] == 1) & (d["r"] == d["n"]) & (rci >= 0) & (rci < RW) & (rri >= 0) & (rri < RH)
+    roof_bounds = (rci >= 0) & (rci < RW) & (rri >= 0) & (rri < RH)
+    roof_class1 = (d["c"] == 1) & roof_bounds
+    np.add.at(roof_class1_count, (rri[roof_class1], rci[roof_class1]), 1)
+    roof_multi = roof_class1 & (d["n"] > 1)
+    np.add.at(roof_class1_multi_count, (rri[roof_multi], rci[roof_multi]), 1)
+    roof_veg = np.isin(d["c"], (3, 4, 5, 17)) & roof_bounds
+    roof_vegetation[rri[roof_veg], rci[roof_veg]] = True
+    roof_ok = roof_class1 & (d["r"] == d["n"])
     np.maximum.at(roof_dsm, (rri[roof_ok], rci[roof_ok]), d["z"][roof_ok])
     mv = ok & (d["n"] > 1) & (d["r"] < d["n"])  # non-last returns: canopy
     np.add.at(vegret, (ri[mv], ci[mv]), 1)
@@ -170,6 +180,8 @@ inside = inner_bounds.buffer(-5)
 bmask = np.zeros((H1, W1), bool)
 buildings, names = [], []
 roof_candidates = []
+ROOF_START_RADIUS = 1100
+ROOF_MIN_RADIUS = 800
 roof_skip_names = {
     "McGraw Tower", "Uris Library", "Willard Straight Hall", "Sage Chapel", "Goldwin Smith Hall",
     "Bailey Hall", "Morrill Hall", "McGraw Hall", "White Hall", "Sibley Hall", "Barnes Hall",
@@ -239,8 +251,9 @@ for poly, t, oid in area_features():
     b["id"] = oid
     buildings.append(b)
     normalized_name = (nm or "").replace(";", " / ")
-    if poly.area >= 60 and math.hypot(poly.centroid.x, poly.centroid.y) <= 1400 and inner_bounds.covers(poly) and normalized_name not in roof_skip_names:
-        roof_candidates.append((oid, poly, b["b"]))
+    distance_from_origin = math.hypot(poly.centroid.x, poly.centroid.y)
+    if poly.area >= 60 and distance_from_origin <= ROOF_START_RADIUS and inner_bounds.covers(poly) and normalized_name not in roof_skip_names:
+        roof_candidates.append((oid, poly, b["b"], normalized_name, distance_from_origin))
 print("buildings", len(buildings))
 
 def roof_slice(poly, pad=0):
@@ -284,87 +297,114 @@ def roof_ring(poly, spacing=1.5):
 
 
 def build_lidar_roof(oid, poly, base):
-    sl = roof_slice(poly, 4)
+    sl = roof_slice(poly, 6)
     patch = roof_dsm[sl]
     footprint = roof_mask(poly, sl)
     footprint_cells = int(footprint.sum())
     if not footprint_cells:
-        return None
-    known = (patch > -1e8) & footprint
+        return None, "empty-footprint"
+    multi_fraction = np.divide(
+        roof_class1_multi_count[sl],
+        roof_class1_count[sl],
+        out=np.zeros_like(roof_class1_multi_count[sl], dtype=np.float32),
+        where=roof_class1_count[sl] > 0,
+    )
+    vegetation = roof_vegetation[sl] | (multi_fraction > 0.25)
+    known = (patch > -1e8) & footprint & ~vegetation
     coverage = float(known.sum()) / footprint_cells
     if coverage < 0.60:
-        return None
+        return None, "coverage"
     distance, indices = ndimage.distance_transform_edt(~known, sampling=ROOF_STEP, return_indices=True)
     nearest = patch[tuple(indices)]
-    valid = known | (distance <= 1.5)
-    filtered = ndimage.median_filter(nearest, size=3, mode="nearest")
-    filtered[~valid] = -1e9
+    median = float(np.median(patch[known]))
+    filled = np.where(distance <= 3.0, nearest, median)
+    filled[~footprint] = median
+    cleaned = ndimage.grey_opening(filled, size=3, mode="nearest")
+    cleaned = ndimage.median_filter(cleaned, size=3, mode="nearest")
+    low = base + 2.5
+    p97 = max(low, float(np.percentile(cleaned[footprint], 97)))
+    cleaned = np.clip(cleaned, low, p97)
+    adjacent_pairs = 0
+    steep_pairs = 0
+    for axis in (0, 1):
+        left = [slice(None)] * 2
+        right = [slice(None)] * 2
+        left[axis] = slice(None, -1)
+        right[axis] = slice(1, None)
+        left, right = tuple(left), tuple(right)
+        pair_mask = footprint[left] & footprint[right]
+        adjacent_pairs += int(pair_mask.sum())
+        steep_pairs += int(np.sum(pair_mask & (np.abs(cleaned[left] - cleaned[right]) > 3.0)))
+    steep_fraction = steep_pairs / max(1, adjacent_pairs)
+    if steep_fraction > 0.15:
+        return None, "steep"
     inside = roof_mask(poly, sl, -0.6)
+    inset = roof_mask(poly, sl, -1.5)
+    edge_band = footprint & ~inset
     r0, c0 = sl[0].start, sl[1].start
-    low, high = base + 2.5, base + 75
     vertices, points = [], {}
 
     def add_vertex(x, z, y):
         key = (round(x, 4), round(z, 4))
         if key not in points:
             points[key] = len(vertices)
-            vertices.append((x, float(np.clip(y, low, high)), z))
+            vertices.append((x, float(np.clip(y, low, p97)), z))
         return points[key]
 
     def ring_height(x, z):
         ci = int((x - X0) / ROOF_STEP) - c0
         ri = int((z - Z0) / ROOF_STEP) - r0
         vals = []
-        for rr in range(max(0, ri - 2), min(filtered.shape[0], ri + 3)):
-            for cc in range(max(0, ci - 2), min(filtered.shape[1], ci + 3)):
-                if not valid[rr, cc] or not footprint[rr, cc]:
+        for rr in range(max(0, ri - 3), min(cleaned.shape[0], ri + 4)):
+            for cc in range(max(0, ci - 3), min(cleaned.shape[1], ci + 4)):
+                if not edge_band[rr, cc]:
                     continue
                 px = X0 + (c0 + cc + 0.5) * ROOF_STEP
                 pz = Z0 + (r0 + rr + 0.5) * ROOF_STEP
-                if math.hypot(px - x, pz - z) <= 0.8:
-                    vals.append(float(filtered[rr, cc]))
+                if math.hypot(px - x, pz - z) <= 1.5:
+                    vals.append(float(cleaned[rr, cc]))
         if vals:
             return float(np.median(vals))
-        if 0 <= ri < filtered.shape[0] and 0 <= ci < filtered.shape[1] and distance[ri, ci] <= 1.5:
-            return float(nearest[ri, ci])
-        return low
+        if 0 <= ri < cleaned.shape[0] and 0 <= ci < cleaned.shape[1]:
+            return float(cleaned[ri, ci])
+        return median
 
     for x, z in roof_ring(poly):
         add_vertex(x, z, ring_height(x, z))
 
-    first_r = r0 + (r0 % 2)
-    first_c = c0 + (c0 % 2)
-    plane_offsets = np.array([(x, z, 1.0) for z in (-1, 0, 1) for x in (-1, 0, 1)], dtype=np.float64)
-    for rr in range(first_r, sl[0].stop, 2):
+    first_r = r0 + (-r0 % 3)
+    first_c = c0 + (-c0 % 3)
+    plane_offsets = np.array([(x * 1.5, z * 1.5, 1.0) for z in (-1, 0, 1) for x in (-1, 0, 1)], dtype=np.float64)
+    for rr in range(first_r, sl[0].stop, 3):
         lr = rr - r0
-        for cc in range(first_c, sl[1].stop, 2):
+        for cc in range(first_c, sl[1].stop, 3):
             lc = cc - c0
-            if not inside[lr, lc] or not valid[lr, lc]:
+            if not inside[lr, lc]:
                 continue
             x = X0 + (cc + 0.5) * ROOF_STEP
             z = Z0 + (rr + 0.5) * ROOF_STEP
-            y = float(filtered[lr, lc])
-            if lr >= 2 and lc >= 2 and lr + 2 < filtered.shape[0] and lc + 2 < filtered.shape[1]:
-                rows = [lr + d * 2 for d in (-1, 0, 1)]
-                cols = [lc + d * 2 for d in (-1, 0, 1)]
-                neighbourhood = filtered[np.ix_(rows, cols)].reshape(-1)
-                usable = valid[np.ix_(rows, cols)].all()
+            y = float(cleaned[lr, lc])
+            if lr >= 3 and lc >= 3 and lr + 3 < cleaned.shape[0] and lc + 3 < cleaned.shape[1]:
+                rows = [lr + d * 3 for d in (-1, 0, 1)]
+                cols = [lc + d * 3 for d in (-1, 0, 1)]
+                neighbourhood = cleaned[np.ix_(rows, cols)].reshape(-1)
+                usable = footprint[np.ix_(rows, cols)].all()
                 if usable:
                     center = float(neighbourhood.mean())
-                    sx = float(np.dot(plane_offsets[:, 0], neighbourhood - center) / 6)
-                    sz = float(np.dot(plane_offsets[:, 1], neighbourhood - center) / 6)
+                    sx = float(np.dot(plane_offsets[:, 0], neighbourhood - center) / 13.5)
+                    sz = float(np.dot(plane_offsets[:, 1], neighbourhood - center) / 13.5)
                     residual = np.max(np.abs(plane_offsets[:, 0] * sx + plane_offsets[:, 1] * sz + center - neighbourhood))
-                    if residual < 0.5 and ((rr // 2 + cc // 2) % 4):
+                    if residual < 0.25 and ((rr // 3 + cc // 3) % 4):
                         continue
             add_vertex(x, z, y)
 
     coords = np.asarray([(v[0], v[2]) for v in vertices], dtype=np.float64)
     if len(coords) < 3:
-        return None
+        return None, "too-few-vertices"
     try:
         simplices = Delaunay(coords).simplices
     except QhullError:
-        return None
+        return None, "triangulation"
     triangles = []
     for tri in simplices:
         a, b, c = coords[tri]
@@ -372,19 +412,37 @@ def build_lidar_roof(oid, poly, base):
         if poly.contains(center):
             triangles.append(tuple(int(i) for i in tri))
     if not triangles:
-        return None
-    return {"id": oid, "vertices": vertices, "triangles": triangles, "coverage": coverage}
+        return None, "no-interior-triangles"
+    return {"id": oid, "vertices": vertices, "triangles": triangles, "coverage": coverage,
+            "p97": p97, "steep_fraction": steep_fraction}, None
 
 
 roof_records = []
-for oid, poly, base in roof_candidates:
-    record = build_lidar_roof(oid, poly, base)
+roof_rejections = {}
+for oid, poly, base, name, distance_from_origin in roof_candidates:
+    record, rejection = build_lidar_roof(oid, poly, base)
     if record:
+        record.update({"name": name, "distance": distance_from_origin})
         roof_records.append(record)
+    elif rejection:
+        roof_rejections[oid] = rejection
 print("LiDAR roof coverage candidates", len(roof_candidates), "selected", len(roof_records))
 
+selected_radius = ROOF_START_RADIUS
+for radius in range(ROOF_START_RADIUS, ROOF_MIN_RADIUS - 1, -100):
+    selected = [r for r in roof_records if r["distance"] <= radius]
+    triangles = sum(len(r["triangles"]) for r in selected)
+    size = 4 + sum(12 + len(r["vertices"]) * 12 + len(r["triangles"]) * 12 for r in selected)
+    selected_radius = radius
+    if (size <= 6_000_000 and triangles <= 450_000) or radius == ROOF_MIN_RADIUS:
+        roof_records = selected
+        break
 roof_triangle_count = sum(len(r["triangles"]) for r in roof_records)
 roof_vertex_count = sum(len(r["vertices"]) for r in roof_records)
+roof_rejected_step4 = sum(
+    1 for oid, _, _, _, distance in roof_candidates
+    if distance <= selected_radius and roof_rejections.get(oid) in ("coverage", "steep")
+)
 with open(f"{OUT}/roofs.bin", "wb") as f:
     f.write(struct.pack("<I", len(roof_records)))
     for record in roof_records:
@@ -394,9 +452,32 @@ with open(f"{OUT}/roofs.bin", "wb") as f:
         f.write(vertices.tobytes())
         f.write(indices.tobytes())
 roof_size = os.path.getsize(f"{OUT}/roofs.bin")
+print("LiDAR roof radius", selected_radius, "step-4 rejected", roof_rejected_step4)
 print("LiDAR roofs", len(roof_records), "vertices", roof_vertex_count, "triangles", roof_triangle_count, "bytes", roof_size,
       "coverage", round(min((r["coverage"] for r in roof_records), default=0), 3),
       "max", round(max((r["coverage"] for r in roof_records), default=0), 3))
+print("LiDAR roof rejection reasons", {reason: sum(value == reason for value in roof_rejections.values())
+                                      for reason in ("coverage", "steep", "triangulation")})
+building_by_id = {b["id"]: b for b in buildings}
+for report_name in ("Mann Library", "Olin Library", "Rand Hall", "Kimball Hall", "Ives Hall"):
+    record = next((r for r in roof_records if r["name"] == report_name), None)
+    if record is None:
+        print("LiDAR roof stats", report_name, "not selected")
+        continue
+    vertices = np.asarray(record["vertices"], dtype=np.float32)
+    triangles = np.asarray(record["triangles"], dtype=np.uint32)
+    faces = vertices[triangles]
+    e1 = faces[:, 1] - faces[:, 0]
+    e2 = faces[:, 2] - faces[:, 0]
+    normals = np.cross(e1, e2)
+    slopes = np.degrees(np.arctan2(np.hypot(normals[:, 0], normals[:, 2]), np.abs(normals[:, 1])))
+    steep_faces = faces[slopes > 20]
+    max_steep_y = float(steep_faces[:, :, 1].max()) if len(steep_faces) else None
+    b = building_by_id[record["id"]]
+    print("LiDAR roof stats", report_name, "p97", record["p97"],
+          "vertices_above_p97_plus_0.5_pct", float(np.mean(vertices[:, 1] > record["p97"] + 0.5) * 100),
+          "max_steep_face_y", max_steep_y,
+          "max_steep_face_above_base", max_steep_y - b["b"] if max_steep_y is not None else None)
 
 # ---------------- water ----------------
 water = []

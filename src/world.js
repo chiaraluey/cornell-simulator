@@ -613,6 +613,9 @@ export function buildWorld(scene, data, opts) {
     }
     if (rec.lidarRoof) {
       const vertices = rec.lidarRoof.vertices, indices = rec.lidarRoof.indices;
+      const roofTone = hash(b.id);
+      const lidarSlate = ['#454e4b', '#505752', '#414b48'][Math.floor(roofTone * 3)];
+      const lidarFlat = ['#9a978f', '#a8a49a', '#8e8c86', '#b1ada3'][Math.floor(roofTone * 4)];
       for (let i = 0; i < indices.length; i += 3) {
         const ia = indices[i] * 3, ib = indices[i + 1] * 3, ic = indices[i + 2] * 3;
         const a = [vertices[ia], vertices[ia + 1], vertices[ia + 2]];
@@ -622,8 +625,8 @@ export function buildWorld(scene, data, opts) {
         tw.set(d[0] - a[0], d[1] - a[1], d[2] - a[2]);
         const normal = tv.clone().cross(tw);
         const slope = Math.atan2(Math.hypot(normal.x, normal.z), Math.abs(normal.y)) * 180 / Math.PI;
-        if (slope > 20) rcol.set(['#454e4b', '#505752', '#414b48'][Math.floor(hash((b.id * 31 + i) % 9973) * 3)]);
-        else rcol.set(['#9a978f', '#a8a49a', '#8e8c86', '#b1ada3'][Math.floor(hash((b.id * 17 + i) % 991) * 4)]);
+        if (slope > 20) rcol.set(lidarSlate);
+        else rcol.set(lidarFlat);
         tri(a, c, d, [0, 1, 0], rcol);
       }
     } else if (rec.roof && roofInset) {
