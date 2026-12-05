@@ -481,10 +481,64 @@ bmc.onclick = e => {
 };
 
 // ---------- labels ----------
-const labelDiv = $('labels'), pool = [];
+const labelDiv = $('labels'), pool = [], labelSizes = new Map(), previousLabels = new Set();
 const v3 = new THREE.Vector3();
+addEventListener('resize', () => labelSizes.clear());
+document.fonts?.ready.then(() => labelSizes.clear());
+const measureLabel = document.createElement('div');
+measureLabel.className = 'lbl';
+measureLabel.style.cssText = 'position:absolute;left:-10000px;top:0;display:block;visibility:hidden;transform:none;';
+labelDiv.appendChild(measureLabel);
+const labelZones = '#place, #telemetry, #minimap, #prompt, #toast, #modes, .hud-tr, #compass, #clock, #fps, #race, #keys, #talk, #hist.on, #arrive.on, #stamp.on, #stick, #jump, #act, #snowb, .panel:not([hidden]), .welcome:not([hidden]), #bigmap:not([hidden]), [role="dialog"]:not([hidden]), dialog[open]';
+function visibleRect(el) {
+  if (!el || !el.getClientRects().length) return null;
+  for (let n = el; n && n !== document.body; n = n.parentElement) {
+    const s = getComputedStyle(n);
+    if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return null;
+  }
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height } : null;
+}
+const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+const padRect = r => ({ left: r.left - 6, top: r.top - 6, right: r.right + 6, bottom: r.bottom + 6, width: r.width + 12, height: r.height + 12 });
+function measuredLabel(cls, name) {
+  const key = `${cls}\0${name}`;
+  let size = labelSizes.get(key);
+  if (!size) {
+    measureLabel.className = cls;
+    measureLabel.textContent = name;
+    size = { width: measureLabel.offsetWidth, height: measureLabel.offsetHeight };
+    labelSizes.set(key, size);
+  }
+  return { key, ...size };
+}
+function layoutBlockers() {
+  const rects = [];
+  for (const el of document.querySelectorAll(labelZones)) {
+    if (el.id === 'toast' && !el.textContent.trim()) continue;
+    const r = visibleRect(el);
+    if (r) rects.push(r);
+  }
+  for (const el of document.querySelectorAll('.bubble')) {
+    const r = visibleRect(el);
+    if (r) rects.push(r);
+  }
+  return rects;
+}
+function fadeLabel(el) {
+  if (el.dataset.hiding === 'true') return;
+  el.dataset.hiding = 'true';
+  el.style.opacity = '0';
+  clearTimeout(el.hideTimer);
+  el.hideTimer = setTimeout(() => {
+    if (el.dataset.hiding === 'true') el.style.display = 'none';
+  }, 220);
+}
 function updateLabels() {
-  const show = settings.labels && started;
+  const blockers = layoutBlockers();
+  const overlayOpen = document.body.classList.contains('talking') ||
+    document.querySelector('.panel:not([hidden]), .welcome:not([hidden]), .talk:not([hidden]), .hist.on, #bigmap:not([hidden]), [role="dialog"]:not([hidden]), dialog[open]');
+  const show = settings.labels && started && !overlayOpen;
   const range = P.mode === 'fly' ? 1400 : 380, cands = [];
   v3.set(P.pos.x, P.pos.y + 1, P.pos.z).project(camera);
   const px = (v3.x + 1) / 2 * innerWidth, py = (1 - v3.y) / 2 * innerHeight, pw = Math.max(90, innerHeight / Math.max(1, cam.cur ?? cam.dist) * 0.9);
@@ -494,22 +548,53 @@ function updateLabels() {
     v3.set(l.x, l.y, l.z).project(camera); if (v3.z > 1 || Math.abs(v3.x) > 1.05 || Math.abs(v3.y) > 1.05) continue;
     const sx = (v3.x + 1) / 2 * innerWidth, sy = (1 - v3.y) / 2 * innerHeight;
     if (player.visible && Math.abs(sx - px) < pw && Math.abs(sy - py) < pw * 1.4) continue;
-    cands.push({ l, d, sx: (v3.x + 1) / 2 * innerWidth, sy: (1 - v3.y) / 2 * innerHeight, pr: d * (l.big ? 0.4 : l.area ? 0.6 : 1) });
+    const cls = 'lbl' + (l.big ? ' big' : '') + (l.area ? ' area' : ''), m = measuredLabel(cls, l.name);
+    const rect = padRect({ left: sx - m.width / 2, top: sy - m.height, right: sx + m.width / 2, bottom: sy, width: m.width, height: m.height });
+    const basePr = d * (l.big ? 0.4 : l.area ? 0.6 : 1);
+    cands.push({ l, d, sx, sy, cls, key: m.key, rect, pr: basePr * (previousLabels.has(m.key) ? 0.7 : 1) });
   }
   cands.sort((a, b) => a.pr - b.pr);
-  const placed = [];
-  let n = 0;
-  for (const c of cands) {
-    if (n >= (P.mode === 'fly' ? 7 : 3)) break;
-    if (placed.some(p => Math.abs(p.x - c.sx) < 180 && Math.abs(p.y - c.sy) < 40)) continue;
-    placed.push({ x: c.sx, y: c.sy });
-    let el = pool[n]; if (!el) { el = document.createElement('div'); el.className = 'lbl'; labelDiv.appendChild(el); pool.push(el); }
-    if (el.textContent !== c.l.name) el.textContent = c.l.name;
-    el.className = 'lbl' + (c.l.big ? ' big' : '') + (c.l.area ? ' area' : '');
-    el.style.display = ''; el.style.opacity = Math.min(1, (range * 1.6 - c.d) / 150).toFixed(2);
-    el.style.transform = `translate(${c.sx.toFixed(0)}px, ${c.sy.toFixed(0)}px) translate(-50%, -100%)`; n++;
+  const placed = [], selected = new Map(), priorRects = new Map(), fadingRects = new Map();
+  for (const el of pool) {
+    const key = el.dataset.labelKey, r = visibleRect(el);
+    if (!key || !r) continue;
+    if (el.dataset.hiding === 'true') fadingRects.set(key, padRect(r));
+    else priorRects.set(key, padRect(r));
   }
-  for (let i = n; i < pool.length; i++) pool[i].style.display = 'none';
+  for (const c of cands) {
+    if (selected.size >= (P.mode === 'fly' ? 7 : 3)) break;
+    const overlaps = blockers.some(r => intersects(c.rect, r)) ||
+      placed.some(r => intersects(c.rect, r)) ||
+      [...priorRects].some(([key, r]) => key !== c.key && intersects(c.rect, r)) ||
+      [...fadingRects].some(([key, r]) => key !== c.key && intersects(c.rect, r));
+    if (overlaps) continue;
+    priorRects.delete(c.key);
+    fadingRects.delete(c.key);
+    placed.push(c.rect);
+    selected.set(c.key, c);
+  }
+  const used = new Set();
+  for (const [key, c] of selected) {
+    let el = pool.find(p => p.dataset.labelKey === key);
+    if (!el) {
+      el = pool.find(p => p.style.display === 'none');
+      if (!el) { el = document.createElement('div'); labelDiv.appendChild(el); pool.push(el); }
+    }
+    const wasHidden = el.style.display === 'none' || el.dataset.hiding === 'true';
+    clearTimeout(el.hideTimer);
+    el.dataset.hiding = 'false';
+    el.dataset.labelKey = key;
+    el.className = c.cls;
+    if (el.textContent !== c.l.name) el.textContent = c.l.name;
+    el.style.display = '';
+    el.style.transform = `translate(${c.sx.toFixed(0)}px, ${c.sy.toFixed(0)}px) translate(-50%, -100%)`;
+    if (wasHidden) { el.style.opacity = '0'; void el.offsetWidth; }
+    el.style.opacity = Math.max(0, Math.min(1, (range * 1.6 - c.d) / 150)).toFixed(2);
+    used.add(el);
+  }
+  for (const el of pool) if (!used.has(el)) fadeLabel(el);
+  previousLabels.clear();
+  for (const key of selected.keys()) previousLabels.add(key);
 }
 
 // ---------- location ----------

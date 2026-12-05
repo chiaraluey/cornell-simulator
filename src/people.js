@@ -53,19 +53,58 @@ export function makePeople({ scene, camera, P, npcs, PLACES, toast, wx, C, playe
   // ---- speech bubbles over heads
   const layer = $('bubbles'), pool = [];
   const v = new THREE.Vector3();
+  const bubbleZones = '#place, #telemetry, #minimap, #prompt, #toast, #modes, .hud-tr, #compass, #clock, #fps, #race, #keys, #talk, #hist.on, #arrive.on, #stamp.on, #stick, #jump, #act, #snowb, .panel:not([hidden]), .welcome:not([hidden]), #bigmap:not([hidden]), [role="dialog"]:not([hidden]), dialog[open]';
+  const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  function visibleRect(el) {
+    if (!el || !el.getClientRects().length) return null;
+    for (let n = el; n && n !== document.body; n = n.parentElement) {
+      const s = getComputedStyle(n);
+      if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return null;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height } : null;
+  }
   function say(root, text, t = 3.5) {
     let b = pool.find(b => b.root === root) || pool.find(b => b.t <= 0);
     if (!b) { const el = document.createElement('div'); el.className = 'bubble'; layer.appendChild(el); b = { el, t: 0 }; pool.push(b); }
     b.root = root; b.t = t; b.el.textContent = text; b.el.hidden = false;
   }
   function tickBubbles(dt) {
+    const blockers = [];
+    for (const el of document.querySelectorAll(bubbleZones)) {
+      if (el.id === 'toast' && !el.textContent.trim()) continue;
+      const r = visibleRect(el);
+      if (r) blockers.push(r);
+    }
+    for (const el of document.querySelectorAll('.lbl')) {
+      const r = visibleRect(el);
+      if (r) blockers.push(r);
+    }
+    const placed = [];
     for (const b of pool) {
       if (b.t <= 0) continue;
       b.t -= dt;
       v.copy(b.root.position); v.y += 2.25 * b.root.scale.y; v.project(camera);
       const off = v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1 || !b.root.visible || b.root.position.distanceTo(P.pos) > 40;
       b.el.hidden = b.t <= 0 || off;
-      if (!b.el.hidden) b.el.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+      if (b.el.hidden) continue;
+      const x = (v.x * 0.5 + 0.5) * innerWidth;
+      let y = (-v.y * 0.5 + 0.5) * innerHeight;
+      let r = null, tries = 0;
+      while (tries <= 4) {
+        b.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+        r = visibleRect(b.el);
+        if (!r) break;
+        const hit = [...placed, ...blockers].find(q => intersects(r, q));
+        if (!hit) break;
+        if (tries === 4) { b.el.hidden = true; break; }
+        y -= hit.height + 4;
+        tries++;
+      }
+      if (!b.el.hidden && r) {
+        if (r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight) b.el.hidden = true;
+        else placed.push(r);
+      }
     }
   }
 
